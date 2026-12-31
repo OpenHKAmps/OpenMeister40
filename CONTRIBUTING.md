@@ -51,10 +51,10 @@ Hardware work requires a named target and read-only scope. Preserve two matching
 
 The [workflow](.github/workflows/pull-request.yml) requires a public repository with Actions enabled. It fetches the proposed merge commit anonymously and checks Flutter 3.50.4 against [.metadata](.metadata). Jobs run host, probe and browser tests, compare the editor fixtures on both Linux and macOS, compile web and Windows x64, check Linux document forwarding and verify local macOS signatures. They publish no artifacts. Review the workflow, SDK revision and lockfile together when upgrading.
 
-Run the browser checks with Chrome installed. The storage suite includes backup exports and GM36 imports. The Web MIDI suite includes wheel input on a scrollable panel.
+Run the browser checks with Chrome installed.
 
 ```sh
-flutter --no-version-check test --no-pub --platform chrome test/display_preferences_test.dart test/browser/storage_open.dart test/browser/transfer_journal.dart test/browser/web_midi.dart test/midi_test.dart test/transfer_test.dart test/midi_permit_test.dart
+flutter --no-version-check test --no-pub --platform chrome test/browser/*.dart test/backup_fidelity_test.dart test/gm36_memory_import_test.dart test/display_preferences_test.dart test/midi_test.dart test/transfer_test.dart test/midi_permit_test.dart
 ```
 
 With Playwright available to Node.js, run `node tool/test_web_instance.cjs` to check tab ownership, startup and recovery. After a [self-contained web build](docs/versioning.md#web-publishing), add `--built` to test library recovery, MIDI access, resizing and scrolling in the compiled editor. Both checks run locally.

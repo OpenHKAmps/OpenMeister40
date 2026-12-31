@@ -17,8 +17,6 @@ import 'package:openmeister40/session/workstation.dart';
 import 'package:openmeister40/storage/catalog.dart';
 import 'package:web/web.dart' as web;
 
-import 'desktop_scroll.dart' as scroll;
-
 @JS('navigator')
 external JSObject get _navigator;
 
@@ -36,9 +34,6 @@ JSObject _port(String id) {
 }
 
 void main() {
-  // Scrolling a clipped editor must never trigger a live MIDI edit.
-  group('Browser dial input', scroll.main);
-
   test('missing Web MIDI is reported before any discovery', () async {
     final previous = _navigator['requestMIDIAccess'];
     addTearDown(() => _navigator['requestMIDIAccess'] = previous);

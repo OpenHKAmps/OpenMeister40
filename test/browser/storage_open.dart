@@ -5,15 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:idb_shim/idb_browser.dart';
 import 'package:openmeister40/storage/storage_web.dart';
 
-import '../backup_fidelity_test.dart' as backup;
-import '../gm36_memory_import_test.dart' as legacy;
-
 void main() {
-  // Run the same archive fixtures with browser Blobs and IndexedDB. Host
-  // tests alone cannot exercise JavaScript's typed-array conversion.
-  group('Browser backup export', backup.main);
-  group('Browser GM36 import', legacy.main);
-
   test('concurrent IndexedDB callers can retry a failed open', () async {
     final namespace = 'retry-${DateTime.now().microsecondsSinceEpoch}';
     final name = 'org.openhkamp.openmeister40-$namespace';
