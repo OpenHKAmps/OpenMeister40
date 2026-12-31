@@ -54,6 +54,30 @@ final class _Socket extends Stream<RawSocketEvent>
 }
 
 void main() {
+  testWidgets('a missing WMI endpoint gets three retries on the chosen port', (
+    tester,
+  ) async {
+    final opens = <(String, int)>[];
+    final midi = MidiTransport(
+      driver: FakeMidiDriver(),
+      openWireless: (host, port) async {
+        opens.add((host, port));
+        throw const SocketException('Unavailable');
+      },
+    );
+    addTearDown(midi.dispose);
+    await midi.connectWmi('bridge.invalid', port: 1500);
+    for (var attempt = 1; attempt <= 3; attempt++) {
+      expect(midi.retryProgress.value?.attempt, attempt);
+      await tester.pump(const Duration(seconds: 5));
+    }
+    expect(midi.retryProgress.value?.exhausted, isTrue);
+    await tester.pump(const Duration(minutes: 1));
+    expect(opens, List.filled(4, ('bridge.invalid', 1500)));
+    await midi.disconnect();
+    expect(midi.retryProgress.value, isNull);
+  });
+
   testWidgets(
     'quick scan finishes in 4.5 seconds and closes both UDP listeners',
     (tester) async {

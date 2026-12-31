@@ -22,6 +22,87 @@ const origin = 'https://editor.invalid';
 const url = origin + '/app/';
 const chrome = process.env.CHROME_EXECUTABLE;
 
+// Replace MIDI before the compiled plugin registers. No permission prompts,
+// device enumeration or calls to the host's MIDI driver are allowed here.
+async function checkBrowserAccess(context, href) {
+  const page = await context.newPage();
+  page.setDefaultTimeout(12000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const button = name => page.getByRole('button', { name, exact: true });
+  const ready = async () => {
+    await page.locator('#instance').waitFor({ state: 'detached' });
+    await button('Enable accessibility').evaluate(el => el.click());
+  };
+  await page.addInitScript(() => {
+    if (!sessionStorage.storageEnabled) {
+      Object.defineProperty(window, 'indexedDB', {
+        get() { throw new DOMException('Private browser details', 'SecurityError'); },
+      });
+    }
+    window.requests = [];
+    Object.defineProperty(navigator, 'requestMIDIAccess', {
+      value: sessionStorage.midiEnabled ? async options => {
+        window.requests.push(options.sysex);
+        if (window.requests.length === 1) {
+          throw new DOMException('Private permission details', 'NotAllowedError');
+        }
+        return { sysexEnabled: true, inputs: new Map(), outputs: new Map() };
+      } : undefined,
+    });
+  });
+  await page.goto(href);
+  await page.getByRole('heading', { name: 'Can’t open your library' }).waitFor();
+  assert.doesNotMatch(await page.locator('body').ariaSnapshot(), /Private browser details/);
+  assert.deepEqual(await page.evaluate(() => window.requests), []);
+  await page.evaluate(() => { sessionStorage.storageEnabled = 'yes'; });
+  await Promise.all([page.waitForEvent('load'), button('Try again').click()]);
+  await ready();
+  await button('Learn more').waitFor();
+  assert.match(await page.locator('body').ariaSnapshot(), /Web MIDI unavailable/);
+  assert.equal(await button('Connect amp').count(), 0);
+  await adjustOfflineDial(page);
+  await button('Learn more').click();
+  await button('Got it').click();
+  await button('Got it').waitFor({ state: 'hidden' });
+  await page.evaluate(() => { sessionStorage.midiEnabled = 'yes'; });
+  await page.reload();
+  await ready();
+  await button('Connect amp').waitFor();
+  const draft = await adjustOfflineDial(page);
+  assert.deepEqual(await page.evaluate(() => window.requests), []);
+  await button('Connect amp').click();
+  await button('How to allow').waitFor();
+  const denied = await page.locator('body').ariaSnapshot();
+  assert.match(denied, /MIDI access blocked/);
+  assert.doesNotMatch(denied, /Private permission details/);
+  await button('How to allow').click();
+  await button('Got it').click();
+  await button('Got it').waitFor({ state: 'hidden' });
+  assert.deepEqual(await page.evaluate(() => window.requests), [true]);
+  await button('Retry').click();
+  await button('Connect amp').waitFor();
+  assert.deepEqual(await page.evaluate(() => window.requests), [true, true]);
+  assert.equal(await page.getByRole('slider', { name: 'Reverb level' }).getAttribute('aria-valuetext'), draft);
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log('Library recovery, offline mode, one SysEx request per click and permission retry passed.');
+}
+
+async function adjustOfflineDial(page) {
+  const dial = page.getByRole('slider', { name: 'Reverb level' });
+  const before = await dial.getAttribute('aria-valuetext');
+  assert.ok(before);
+  await dial.hover();
+  await page.mouse.wheel(0, 140);
+  await page.waitForFunction(old => {
+    const dial = document.querySelector('[role="slider"][aria-label="Reverb level"]');
+    const value = dial?.getAttribute('aria-valuetext');
+    return value && value !== old;
+  }, before);
+  return dial.getAttribute('aria-valuetext');
+}
+
 // Use an isolated profile and a local, self-contained Flutter build. Check the
 // real rendering surface as well as its host, independently of machine speed.
 async function checkBuiltEditor(browser) {
@@ -41,6 +122,7 @@ async function checkBuiltEditor(browser) {
       if (!file.startsWith(root + path.sep) || !fs.existsSync(file)) return route.abort();
       return route.fulfill({ path: file });
     });
+    await checkBrowserAccess(context, base.href);
     const page = await context.newPage();
     await page.goto(base.href);
     await page.locator('#instance').waitFor({ state: 'detached' });
@@ -86,13 +168,7 @@ async function checkBuiltEditor(browser) {
     await session.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1 });
     await page.waitForFunction(() => visualViewport.width >= 1024);
     assert.equal(await dial.getAttribute('aria-valuetext'), before);
-    await dial.hover();
-    await page.mouse.wheel(0, 140);
-    await page.waitForFunction(old => {
-      const dial = document.querySelector('[role="slider"][aria-label="Reverb level"]');
-      const value = dial?.getAttribute('aria-valuetext');
-      return value && value !== old;
-    }, before);
+    await adjustOfflineDial(page);
     console.log('Built web editor kept one 1024x810 surface through 72 resizes and passed wheel checks.');
   } finally {
     await context.close();
@@ -109,8 +185,8 @@ async function run() {
     context.setDefaultTimeout(5000);
     let starts = 0;
     let offline = false;
-    await context.route('**/*', route => {
-      const href = route.request().url();
+    const serveShell = route => {
+      const href = route.request().url().replace(/^http:/, 'https:');
       const serve = (body, contentType) => route.fulfill({ body, contentType });
       if (href === url) return serve(index, 'text/html');
       if (href === url + 'instance.css') return serve(read('instance.css'), 'text/css');
@@ -121,7 +197,22 @@ async function run() {
         return serve(bootstrap, 'text/javascript');
       }
       return route.abort();
-    });
+    };
+    await context.route('**/*', serveShell);
+    const noScript = await browser.newPage({ javaScriptEnabled: false, serviceWorkers: 'block' });
+    await noScript.route('**/*', serveShell);
+    await noScript.goto(url);
+    await noScript.getByRole('heading', { name: 'JavaScript is disabled' }).waitFor();
+    assert.equal(await noScript.getByText('Starting…').isVisible(), false);
+    const reload = noScript.getByRole('link', { name: 'Reload' });
+    await Promise.all([noScript.waitForEvent('load'), reload.click()]);
+    await noScript.close();
+    const insecure = await context.newPage();
+    await insecure.goto(url.replace('https:', 'http:'));
+    await insecure.getByRole('heading', { name: 'Secure connection required' }).waitFor();
+    assert.equal(await insecure.getByRole('link', { name: 'Open secure site' }).getAttribute('href'), url);
+    assert.equal(starts, 0);
+    await insecure.close();
 
     async function open(init) {
       const page = await context.newPage();
@@ -136,7 +227,8 @@ async function run() {
       assert.equal(locks.held.filter(lock => lock.name === app.id && lock.mode === 'exclusive').length, 1);
     }
     async function waiting(page) {
-      await page.getByRole('status').getByText('Already open').waitFor();
+      await page.getByRole('status').getByText('Already open in another tab').waitFor();
+      await page.getByText('Waiting for the other tab').waitFor();
       await page.waitForFunction(async product =>
         (await navigator.locks.query()).pending.some(lock => lock.name === product), app.id);
       assert.equal(await page.evaluate(() => window.started), undefined);
@@ -185,7 +277,9 @@ async function run() {
       }),
     ]) {
       const blocked = await open(init);
-      await blocked.getByRole('status').getByText(/HTTPS/).waitFor();
+      await blocked.getByRole('status').getByText('Can’t check for another tab').waitFor();
+      await blocked.getByRole('button', { name: 'Browser help' }).click();
+      await blocked.getByRole('heading', { name: 'Using a single tab' }).waitFor();
       await blocked.getByRole('button', { name: 'Try again' }).waitFor();
       assert.equal(starts, 4);
       await blocked.close();
@@ -193,7 +287,7 @@ async function run() {
 
     offline = true;
     const retry = await open();
-    await retry.getByText('Could not load the app').waitFor();
+    await retry.getByText('Couldn’t load the editor').waitFor();
     offline = false;
     await retry.getByRole('button', { name: 'Try again' }).click();
     await active(retry);
@@ -203,7 +297,7 @@ async function run() {
     // Neither of two simultaneous launches gets to rely on an earlier owner.
     const racers = await Promise.all([open(), open()]);
     await Promise.all(racers.map(page => page.waitForFunction(() =>
-      window.started === 1 || document.querySelector('h2')?.textContent === 'Already open')));
+      window.started === 1 || document.querySelector('h2')?.textContent === 'Already open in another tab')));
     const winner = await racers[0].evaluate(() => window.started === 1) ? 0 : 1;
     await active(racers[winner]);
     await waiting(racers[1 - winner]);

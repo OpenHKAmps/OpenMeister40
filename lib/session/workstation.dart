@@ -279,6 +279,23 @@ class Workstation extends ChangeNotifier {
     return amp.refresh();
   }
 
+  /// Retry only the selected connection. Unlike an explicit tone refresh,
+  /// a retry must not replace an unsent edit or restore Live permission.
+  Future<void> retryConnection() async {
+    if (amp.busy ||
+        _storePaused ||
+        _transfer != null ||
+        midi.checkingIdentity) {
+      return;
+    }
+    if (!midi.connected) {
+      await midi.reconnect();
+      return;
+    }
+    _settingsRead = _SettingsRead.ifMissing;
+    await amp.recoverPanel();
+  }
+
   bool get _canRecheckOutput =>
       midi.needsOutputCheck &&
       midi.verifiedIdentity != null &&
@@ -380,6 +397,22 @@ class Workstation extends ChangeNotifier {
     });
   }
 
+  static const _probeTimeout = Duration(seconds: 2);
+
+  // Pause the ordinary health check while the selected route is silent.
+  // Each new attempt waits for the last one to finish, including its timeout.
+  void _schedulePanelRetry() {
+    _watch?.cancel();
+    _watch = null;
+    midi.schedulePanelRetry(
+      ready: () => _canReadPanel && !_polling,
+      readPanel: () {
+        _settingsRead = _SettingsRead.ifMissing;
+        return amp.recoverPanel(readTimeout: _probeTimeout);
+      },
+    );
+  }
+
   // A DIN cable or the amp can disappear without a USB hotplug event.
   // Never use a cached identity after a missed response. Only check an
   // explicitly selected, eligible duplex link. No automatic write retries.
@@ -395,24 +428,10 @@ class Workstation extends ChangeNotifier {
       return;
     }
     final identity = midi.verifiedIdentity;
-    const limit = Duration(seconds: 2);
+    if (identity == null) return;
     _polling = true;
     try {
-      if (identity == null) {
-        if (storing) return;
-        // Ambiguous identities and corrupt reports need manual review.
-        if (!amp.awaitingRecovery ||
-            !const {
-              'Panel check failed',
-              'Amp not responding',
-            }.contains(midi.identityIssue)) {
-          return;
-        }
-        _settingsRead = _SettingsRead.ifMissing;
-        await amp.recoverPanel(readTimeout: limit);
-        return;
-      }
-      await amp.requestConfig(readTimeout: limit);
+      await amp.requestConfig(readTimeout: _probeTimeout);
       if (route != midi.routeRevision ||
           !identical(identity, midi.verifiedIdentity) ||
           !amp.settingsTimedOut) {
@@ -424,8 +443,9 @@ class Workstation extends ChangeNotifier {
         midi.forgetPanel(_expiredStore);
         return;
       }
-      midi.forgetPanel('Amp not responding');
+      midi.markUnresponsive();
       amp.markUnreachable();
+      _schedulePanelRetry();
       _settingsRead = _SettingsRead.ifMissing;
       comparing = false;
       notifyListeners();
@@ -488,7 +508,11 @@ class Workstation extends ChangeNotifier {
       comparing = false;
       _pending = null;
     }
-    if (_watch == null && midi.canCheckIdentity) _startWatch();
+    if (midi.verifiedIdentity != null) {
+      if (_watch == null) _startWatch();
+    } else if (midi.shouldRetryPanel(timedOut: amp.panelTimedOut)) {
+      _schedulePanelRetry();
+    }
     if (midi.connected &&
         _settingsRead != _SettingsRead.requested &&
         midi.verifiedIdentity != null) {

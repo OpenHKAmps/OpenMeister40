@@ -60,6 +60,7 @@ final class _WiredCheck {
       route._firstPanel = false;
       route._panelAddress = _panelAddress;
       route._identity = _reply;
+      route._retry.reset();
       route._notify();
     }
   }

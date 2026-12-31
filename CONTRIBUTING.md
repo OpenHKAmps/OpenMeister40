@@ -55,7 +55,7 @@ Run the browser checks with Chrome installed.
 flutter --no-version-check test --no-pub --platform chrome test/browser/desktop_scroll.dart test/display_preferences_test.dart test/browser/storage_open.dart test/browser/transfer_journal.dart test/browser/web_midi.dart test/midi_test.dart test/transfer_test.dart test/midi_permit_test.dart
 ```
 
-With Playwright available to Node.js, run `node tool/test_web_instance.cjs` to check tab ownership, startup and recovery. After a [self-contained web build](docs/versioning.md#web-publishing), add `--built` to test resizing and scrolling in the compiled editor. Both checks run locally.
+With Playwright available to Node.js, run `node tool/test_web_instance.cjs` to check tab ownership, startup and recovery. After a [self-contained web build](docs/versioning.md#web-publishing), add `--built` to test library recovery, MIDI access, resizing and scrolling in the compiled editor. Both checks run locally.
 
 ## Licenses and distribution
 

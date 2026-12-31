@@ -2,8 +2,8 @@ import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
-import 'page_scroll_stub.dart'
-    if (dart.library.js_interop) 'page_scroll_web.dart';
+import 'browser_shell_stub.dart'
+    if (dart.library.js_interop) 'browser_shell_web.dart';
 
 /// Focus and input behavior shared by the faceplate controls. Values are
 /// updated relative to the drag origin, avoiding rounding loss for slow swipes.

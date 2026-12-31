@@ -30,7 +30,8 @@ final _topics = [
     'Monitor a wired amplifier',
     'OpenMeister · Experimental hardware support',
     'Choose Connect amp above the editor. Use a two-way interface that passes SysEx. In a supported browser, allow MIDI and SysEx access. To choose ports manually, open MIDI connection, choose Find MIDI devices, select Input from amp and Output to amp, then Connect MIDI.\n\n'
-        'Confirm the ports and amp. In Global Settings, use Read current tone and Read amp settings. Keep Live edits off, avoid Global Mute and decline other changes for read-only use. Disconnect stops automatic reconnection.',
+        'Confirm the ports and amp. In Global Settings, use Read current tone and Read amp settings. Keep Live edits off, avoid Global Mute and decline other changes for read-only use.\n\n'
+        'If the interface disconnects or the wired amp stops replying, the bar counts down five seconds before each of three retries. Disconnect cancels the countdown. If Connection lost appears, check both MIDI cables and choose Retry.',
   ),
   const GuideTopic(
     'Monitor only or wired controls',

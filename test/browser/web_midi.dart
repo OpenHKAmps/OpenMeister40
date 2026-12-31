@@ -15,6 +15,7 @@ import 'package:openmeister40/protocol/sysex.dart';
 import 'package:openmeister40/session/amp_session.dart';
 import 'package:openmeister40/session/workstation.dart';
 import 'package:openmeister40/storage/catalog.dart';
+import 'package:web/web.dart' as web;
 
 @JS('navigator')
 external JSObject get _navigator;
@@ -33,6 +34,61 @@ JSObject _port(String id) {
 }
 
 void main() {
+  test('missing Web MIDI is reported before any discovery', () async {
+    final previous = _navigator['requestMIDIAccess'];
+    addTearDown(() => _navigator['requestMIDIAccess'] = previous);
+    _navigator['requestMIDIAccess'] = null;
+    final transport = MidiTransport();
+    addTearDown(transport.dispose);
+    expect(transport.accessIssue, MidiAccessIssue.unsupported);
+    await transport.refresh();
+    expect(transport.accessIssue, MidiAccessIssue.unsupported);
+    expect(transport.quickConnectPort, isNull);
+  });
+
+  for (final (name, issue) in [
+    ('NotAllowedError', MidiAccessIssue.denied),
+    ('SecurityError', MidiAccessIssue.denied),
+    ('InvalidStateError', MidiAccessIssue.unavailable),
+  ]) {
+    test('discovery handles $name once and recovers on retry', () async {
+      final previous = _navigator['requestMIDIAccess'];
+      addTearDown(() => _navigator['requestMIDIAccess'] = previous);
+      final requests = <bool>[];
+      _navigator['requestMIDIAccess'] = ((JSObject options) {
+        requests.add((options['sysex'] as JSBoolean).toDart);
+        if (requests.length == 1) {
+          return Future<JSObject>.error(
+            web.DOMException('Private browser detail', name),
+          ).toJS;
+        }
+        final access = JSObject();
+        access['inputs'] = <JSObject>[].toJS;
+        access['outputs'] = <JSObject>[].toJS;
+        return Future.value(access).toJS;
+      }).toJS;
+      MidiCommand.setPlatformOverride(FlutterMidiCommandWeb());
+      addTearDown(MidiCommand.resetForTest);
+      final transport = MidiTransport();
+      addTearDown(transport.dispose);
+      expect(transport.accessIssue, isNull);
+      expect(requests, isEmpty);
+      await transport.refresh();
+      expect(requests, [true]);
+      expect(transport.accessIssue, issue);
+      expect(transport.error, issue.message);
+      expect(transport.inputId, isNull);
+      expect(transport.ports, isEmpty);
+      expect(transport.quickConnectPort, isNull);
+      await transport.refresh();
+      expect(requests, [true, true]);
+      expect(transport.accessIssue, isNull);
+      expect(transport.error, isNull);
+      expect(transport.ports, isEmpty);
+      expect(transport.connected, isFalse);
+    });
+  }
+
   test('browser adapter requests SysEx, verifies the amp and gates Live on a duplex port', () async {
     final input = _port('fixture-in');
     final output = _port('fixture-out');
@@ -87,11 +143,11 @@ void main() {
           : bank;
       emit(reply);
     }).toJS;
-    var askedForSysex = false;
+    final accessRequests = <bool>[];
     final previous = _navigator['requestMIDIAccess'];
     addTearDown(() => _navigator['requestMIDIAccess'] = previous);
     final requestAccess = ((JSObject options) {
-      askedForSysex = (options['sysex'] as JSBoolean).toDart;
+      accessRequests.add((options['sysex'] as JSBoolean).toDart);
       return Future.value(access).toJS;
     }).toJS;
     _navigator['requestMIDIAccess'] = requestAccess;
@@ -105,9 +161,10 @@ void main() {
     addTearDown(catalog.dispose);
     final studio = Workstation(catalog, transport);
     addTearDown(studio.dispose);
+    expect(accessRequests, isEmpty);
     await transport.refresh();
     expect(transport.error, isNull);
-    expect(askedForSysex, isTrue);
+    expect(accessRequests, [true]);
     final port = transport.quickConnectPort!;
     expect(port, transport.ports.single);
     expect(port.name, 'OpenMeister browser fixture');

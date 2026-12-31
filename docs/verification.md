@@ -32,6 +32,12 @@ The [Chrome MIDI fixture](../test/browser/web_midi.dart) checks automatic settin
 
 Show Values starts on. Version 1 of `display.json` stores this choice in the local preferences directory or the browser’s `org.openhkamp.openmeister40-preferences` IndexedDB database. No Live permission or mute state is saved. [Tests](../test/display_preferences_test.dart) cover restart, rapid toggles, unknown versions and conflicts with a newer record in both native storage and Chrome IndexedDB. A fresh Chrome profile showed values on first load and kept them hidden after a toggle and reload. The [MIDI dialog tests](../test/midi_test.dart) cover synthetic ports and the hidden Simulator shortcut. The shortcut also passed in Chrome.
 
+## Connection countdown
+
+The [editor test](../test/device_dialogs_test.dart) checks that the bar and MIDI settings show the same countdown and manual Retry. [Synthetic wired sessions](../test/wired_session_test.dart) cover silent amps, interrupted reads, Store pauses and identity conflicts. [Port tests](../test/midi_test.dart) and [WMI tests](../test/wmi_scan_test.dart) check that three failed retries stop the cycle.
+
+A local Chrome build with a simulated, silent Web MIDI device sent one initial panel request and three retries. The next request required a click on **Retry**. This limit and countdown have not been tested with a physical amp.
+
 ## Physical connection recovery
 
 On December 31, 2026 UTC, the headless macOS Workstation at `dd27a85` disconnected and reopened a wired USB MIDI route twice. Disconnect cleared identity and Live permission. Reconnection identified firmware 1.16 with Live off. The reported address stayed at 24B and all 32 panel bytes matched across each reconnect. Two reads of stored 24B agreed. Only Resonance, Presence and Power Soak differed from the live panel, consistent with both global modes being on. The modified flag was set. These were software reconnects with the cable in place.
@@ -65,6 +71,12 @@ The [editor test](../test/device_dialogs_test.dart) exercises one tap per toggle
 The [automated Chrome test](../test/browser/web_midi.dart) uses the real Web MIDI plugin with synthetic ports. It covers startup notification, panel and bank reads, identification, a Live Reverb CC and disconnection. Native platform variants use an injected driver. An early browser trial and a separate CoreMIDI check got no matching reply. The [later wired test](#wired-live-checks-in-macos-and-chrome) succeeded in both apps.
 
 ## Standalone desktop checks
+
+### Browser startup and MIDI access
+
+The [startup tests](../tool/web_instance.test.cjs) cover missing JavaScript, HTTP, missing or blocked Web Locks, tab handoff, failed library access and startup failures. The [Chrome checks](../tool/test_web_instance.cjs) run the page with JavaScript disabled and verify the secure link, help and retry actions. With [`--built`](../CONTRIBUTING.md#pull-request-checks), they block IndexedDB, retry the real catalog, remove the Web MIDI API, then simulate a permission denial and recovery.
+
+The [browser MIDI tests](../test/browser/web_midi.dart) check that startup makes no permission request, discovery asks once for SysEx and a successful retry clears the warning. Tests use synthetic browser permissions and ports. They do not establish how each browser presents its native permission prompt.
 
 ### Web editor layout
 

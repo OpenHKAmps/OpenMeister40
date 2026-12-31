@@ -38,17 +38,51 @@ body {
   border-bottom: 1px solid #385074;
 }
 #instance img { border-radius: 22%; }
-#instance h1 { font-size: 1.1rem; margin: 0; }
-#instance h2 { font-size: 1.75rem; line-height: 1.2; margin-bottom: 0; }
-#instance p { color: #c7dcf7; }
-#instance button {
+#instance h1 { font-size: 1.1rem; font-weight: 660; margin: 0; }
+#instance h2 {
+  font-size: 1.75rem;
+  line-height: 1.2;
+  letter-spacing: -.028em;
+  margin: 22px 0 12px;
+}
+#instance p { color: #c7dcf7; margin: 0; text-wrap: pretty; }
+#instance [hidden] { display: none; }
+#instance button, #instance a {
+  display: inline-block;
+  margin-top: 20px;
   border: 0;
   border-radius: .5rem;
   background: #94d9ff;
   color: #08101c;
   font: inherit;
   font-weight: 650;
-  padding: .7rem 1.2rem;
+  line-height: 1.45;
+  text-decoration: none;
+  padding: 11px 19px;
   cursor: pointer;
 }
-#instance button:focus-visible { outline: 3px solid white; outline-offset: 4px; }
+#instance :is(a, button):hover { background: #b6e6ff; }
+#instance :is(a, button):focus-visible { outline: 3px solid white; outline-offset: 4px; }
+#waiting {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 45px;
+  margin-top: 20px;
+  color: #9cddff;
+  font-size: .94rem;
+  font-weight: 550;
+}
+#waiting::before {
+  content: "";
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid #405e7b;
+  border-top-color: #90d6ff;
+  border-right-color: #90d6ff;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #waiting::before { animation: waiting 1.2s linear infinite; }
+  @keyframes waiting { to { transform: rotate(360deg); } }
+}

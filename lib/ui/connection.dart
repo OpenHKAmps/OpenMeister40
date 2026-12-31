@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../midi/transport.dart';
+import 'connection_retry.dart';
+import 'midi_access.dart';
 import 'wmi_picker.dart';
 
 /// Contents of a scrollable AlertDialog. No MIDI permission prompt on launch.
@@ -14,12 +16,14 @@ class ConnectionPanel extends StatefulWidget {
     this.simulated = false,
     required this.onSimulate,
     required this.onDisconnect,
+    this.onRetry,
   });
 
   final MidiTransport transport;
   final bool simulated;
   final VoidCallback onSimulate;
   final VoidCallback onDisconnect;
+  final Future<void> Function()? onRetry;
 
   @override
   State<ConnectionPanel> createState() => _ConnectionPanelState();
@@ -145,10 +149,13 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
     autofocus: true,
     onKeyEvent: _revealSimulator,
     onFocusChange: (_) => _matched = 0,
-    child: _panel(),
+    child: ValueListenableBuilder(
+      valueListenable: midi.retryProgress,
+      builder: (context, progress, _) => _panel(progress),
+    ),
   );
 
-  Widget _panel() => SizedBox(
+  Widget _panel(RetryProgress? progress) => SizedBox(
     width: 360,
     child: ListenableBuilder(
       listenable: midi,
@@ -172,10 +179,21 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
             !_busy &&
             inputs.any((p) => p.id == input) &&
             outputs.any((p) => p.id == output);
-        final hasRoute = midi.inputId != null || midi.wmiHost != null;
         final identity = midi.verifiedIdentity;
+        final access = midi.connected ? null : midi.accessIssue;
+        final recovery = widget.simulated || access != null ? null : progress;
+        final retry = widget.onRetry;
+        final hasRoute =
+            recovery != null || midi.inputId != null || midi.wmiHost != null;
         final theme = Theme.of(context);
         final (status, detail, color) = switch (true) {
+          _ when recovery != null => (
+            recovery.retryStatus,
+            recovery.retryDetail,
+            recovery.exhausted
+                ? theme.colorScheme.error
+                : const Color(0xffffbf65),
+          ),
           _ when identity != null => (
             'Deluxe 40 connected',
             'Firmware ${identity.firmware ?? identity.version.join(".")}',
@@ -187,6 +205,11 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
                 ? 'Check MIDI IN and OUT if the amp does not respond.'
                 : 'Monitor only on this connection.',
             const Color(0xffe99928),
+          ),
+          _ when access != null && !widget.simulated => (
+            access.message,
+            access.detail,
+            const Color(0xffffbf65),
           ),
           _ when hasRoute => (
             'Reconnecting',
@@ -215,7 +238,12 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
                   Icon(Icons.circle, size: 11, color: color),
                   const SizedBox(width: 10),
                   Expanded(
-                    child: Text(status, style: theme.textTheme.titleMedium),
+                    child: Text(
+                      status,
+                      style: recovery == null
+                          ? theme.textTheme.titleMedium
+                          : theme.textTheme.titleMedium?.copyWith(color: color),
+                    ),
                   ),
                 ],
               ),
@@ -224,21 +252,44 @@ class _ConnectionPanelState extends State<ConnectionPanel> {
             Text(detail, style: theme.textTheme.bodySmall),
             const SizedBox(height: 12),
             if (_busy) const LinearProgressIndicator(),
-            if (midi.error case final message?) Text(message),
-            if (_notice case final message?) Text(message),
-            if (midi.wmiHost == null) ...[
-              OutlinedButton(
-                onPressed: _busy
-                    ? null
-                    : () => _run(() async {
-                        await midi.refresh();
-                        if (midi.ports.isEmpty && midi.error == null) {
-                          _notice = 'No MIDI devices found.';
-                        }
-                      }),
-                child: const Text('Find MIDI devices'),
-              ),
-              if (midi.ports.isNotEmpty) ...[
+            if (recovery != null) ...[
+              if (recovery.exhausted)
+                FilledButton(
+                  onPressed: _busy || retry == null ? null : () => _run(retry),
+                  child: const Text('Retry'),
+                ),
+            ] else if (access == null) ...[
+              if (midi.error case final message?) Text(message),
+              if (_notice case final message?) Text(message),
+            ] else if (widget.simulated) ...[
+              Text(access.message, style: theme.textTheme.titleSmall),
+              Text(access.detail, style: theme.textTheme.bodySmall),
+            ],
+            if (midi.wmiHost == null && recovery == null) ...[
+              if (access != null && access != MidiAccessIssue.unavailable)
+                TextButton(
+                  onPressed: _busy ? null : () => access.showHelp(context),
+                  child: Text(
+                    access == MidiAccessIssue.unsupported
+                        ? 'Learn more'
+                        : 'How to allow',
+                  ),
+                ),
+              if (access != MidiAccessIssue.unsupported)
+                OutlinedButton(
+                  onPressed: _busy
+                      ? null
+                      : () => _run(() async {
+                          await midi.refresh();
+                          if (midi.ports.isEmpty &&
+                              midi.error == null &&
+                              midi.accessIssue == null) {
+                            _notice = 'No MIDI devices found.';
+                          }
+                        }),
+                  child: Text(access == null ? 'Find MIDI devices' : 'Retry'),
+                ),
+              if (access == null && midi.ports.isNotEmpty) ...[
                 const SizedBox(height: 14),
                 _portPicker('Input from amp', inputs, input, (id) {
                   _input = id;

@@ -1,10 +1,25 @@
 # Connecting a GrandMeister Deluxe 40
 
-Choose **Connect amp** above the editor. In Chrome, allow MIDI access. The status bar stays visible in both APP and AMP memory. The app selects a single eligible interface or opens the picker if it needs your choice. Initial checks only read the amp. **Deluxe 40 connected** and a firmware version confirm two-way communication. If **No amp reply** appears, connect the interface OUT to the amp IN and the interface IN to the amp OUT/THRU, then click **Retry**. For monitoring, leave Live off and avoid Global Mute.
+Choose **Connect amp** above the editor. In Chrome, allow MIDI access. The status bar stays visible in both APP and AMP memory. The app selects a single eligible interface or opens the picker if it needs your choice. Initial checks only read the amp. **Deluxe 40 connected** and a firmware version confirm two-way communication. For monitoring, leave Live off and avoid Global Mute.
+
+If a selected port disconnects or the wired amp stops replying, the bar and MIDI settings show **Retry 1/3 in 5s**. Each countdown starts after the previous attempt fails. **Disconnect** cancels the retries. If you see **Connection lost** after the third retry, check that the interface OUT goes to the amp IN and the interface IN goes to the amp OUT/THRU. Choose **Retry** to try again immediately.
 
 **Manual setup.** Start offline. Open **Global Settings → Midi channel → MIDI connection**. On compact screens, with enlarged text or while connected, select **MIDI connection** directly in **Global Settings**. Select **Find MIDI devices**, then choose the input from the amp and output to it. They can be two directions of one device or separate endpoints. The plugin requests Web MIDI including SysEx on supported browsers. Use a secure browser context. Direct WMI TCP and UDP sockets are unavailable on web.
 
 **Connect MIDI** and **Connect WMI-1** authorize read requests and reconnect attempts for that route. A connected port only means that a driver or TCP socket opened. Check for a valid response before trusting the amp state. Disconnect to cancel reconnect attempts. The simulator has no physical outputs.
+
+## Browser messages
+
+OpenMeister checks for Web MIDI without requesting access at startup. Choose **Connect amp** or **Find MIDI devices** to request MIDI and SysEx permission. You can edit, import and export APP presets without MIDI.
+
+| Message | What to do |
+| --- | --- |
+| Web MIDI unavailable | Use desktop Chrome for amp control. **Learn more** explains how to connect. |
+| MIDI access blocked | Choose **How to allow**. Allow MIDI in the browser’s site settings, then choose **Retry**. Save edits before reloading. |
+| Couldn’t start MIDI | Check the MIDI interface and choose **Retry**. |
+| No MIDI devices found | The browser granted access but found no devices. Check the USB connection and try again. |
+
+If the editor itself cannot open, follow the startup message. Enable JavaScript and site storage, use HTTPS and a browser with Web Locks. If another tab has the editor open, save your work there before closing it. The waiting tab starts automatically.
 
 ## Verified wired controls
 
@@ -54,7 +69,7 @@ The report describes 110-byte WiFly announcements on UDP 48437 or 55555, with a 
 
 - [flutter_midi_command 1.4.0](https://pub.dev/packages/flutter_midi_command/versions/1.4.0) and its six locked platform/interface packages carry BSD three-clause terms. The license and archive hashes were checked against the package archives. Preserve their notices in distributions. Direct TCP handling and beacon interpretation use published observations from the MIT-licensed report above. No third-party source was pasted into the transport.
 - The plugin supplies complete raw MIDI messages. The app-facing driver normalizes input and output directions across Darwin/Android and WinMM/ALSA/browser implementations. Platform support in package source requires runtime validation per OS, particularly split ports, large SysEx and device IDs across unplug/replug. BLE scanning is not included.
-- The transport watches for topology changes and retries after three seconds. Wired retries require the same IDs, names, directions and port classifications. A changed ID needs manual selection. WMI retries use the same host and port. These identifiers cannot establish hardware identity.
+- Wired retries require the same IDs, names, directions and port classifications. A changed ID needs manual selection. WMI retries use the same host and port. These identifiers cannot establish hardware identity.
 - Ordinary sends accept validated read requests only. A separate opt-in live-session path permits a single three-byte Control Change in the [explicit list](../lib/midi/live_controllers.dart). Global Mute uses a one-tap permit even when Live is off. Preset writes, pedal emulation and channel or Omni setup require separate confirmation. Global modes require individual review. Program Change and Power Soak have separate confirmation and readback requirements. Arbitrary SysEx remains blocked. Driver handoff does not imply hardware acknowledgement.
 - Run `flutter test test/wmi_scan_test.dart test/midi_permit_test.dart test/midi_test.dart test/midi_socket_test.dart test/session_socket_test.dart`. The fake driver covers routing, disconnect races, reconnect, controller filtering and guarded sends. The phone widget test covers layout and explicit selection. Injected sockets and a simulated clock check late WPS results, cancellation during binding, permission failure, the help panel and manual selection. Loopback UDP checks filtering and deduplication of synthetic announcements on ephemeral test ports. Loopback TCP tests cover segmented messages, a simulated bank read and reconnect without replay. No physical interface, WMI-1, pedal, amplifier, broadcast reception or official app interoperability is certified by these tests.
 - Local evidence in `.research/midi/` includes the WMI manual (SHA-256 `d3c3dfdf2fbbc7d5e124fc31c6c2b61e3d7b61fc818023e7d9c7c5714be0a35e`), report revision and license, package metadata, archives and `SHA256SUMS`. Keep these files private.
