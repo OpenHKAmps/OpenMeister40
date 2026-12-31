@@ -40,8 +40,18 @@ if (!window._flutter) {
 }
 _flutter.buildConfig = {"engineRevision":"9cd60c2018612c4602571f959abc20236181c996","wasmHashes":{"wimp.wasm":"ff8c68c4930436f8b0e9e18d75e8dd643c4f0c6fc26acb52de6ed7196b05d113","webparagraph/canvaskit.wasm":"01f0337c620a2afe20b92578ab5ec8db8e5bb6eccdef751d30bac9d1d683988e","skwasm.wasm":"eee8d9962314004a929380cfcc44ccdec7319710647529265fb9abd3a05cc2a7","chromium/canvaskit.wasm":"e269e717aad848981ed07db8573b4f7923ccd557d2e696f2944f541f4ff3df9f","canvaskit.wasm":"f3c2ff164f324217ebe1d84900110e425c0195fc63f34e8b58de842a047e0c1c","skwasm_heavy.wasm":"7f038b46cf04e0237a80a506cfab62af7195d487a4a00949c99274737a88373b"},"builds":[{"compileTarget":"dart2js","renderer":"canvaskit","mainJsPath":"main.dart.js"},{}],"useLocalCanvasKit":true};
 
-_flutter.loader.load({
-  serviceWorkerSettings: {
-    serviceWorkerVersion: "1227212222" /* Flutter's service worker is deprecated and will be removed in a future Flutter release. */
+
+// Embed the application once. Browser resizing moves the surrounding page
+// without reallocating the Flutter canvas or rebuilding the controls.
+const editor = document.getElementById('editor');
+// Only the tab that acquired the Web Lock needs the full scrollable area.
+editor.hidden = false;
+editor.addEventListener('wheel', event => {
+  // Leave browser zoom and horizontal scrolling to the browser, including
+  // when the cursor is over a knob that normally accepts wheel adjustment.
+  if (event.ctrlKey || event.metaKey || event.shiftKey || event.deltaX) {
+    event.stopPropagation();
   }
-});
+}, { capture: true, passive: true });
+
+_flutter.loader.load({ config: { hostElement: editor } });
