@@ -1,5 +1,9 @@
 import 'parameters.dart';
 
+/// Effect level CC to independent on/off CC. Delay time, feedback,
+/// modulation rate and modulation type do not operate the bypass switches.
+const effectLevelSwitch = {1: 52, 28: 53, 29: 54};
+
 /// Projects decoded preset fields or individual SysEx reports into the
 /// editor's seven-bit domain. Unknown fields have no editor representation.
 /// Keep the source payload alongside the projection for lossless storage.
@@ -21,7 +25,7 @@ Map<int, int> sysexToCc(
     if (id == 12) {
       // Use a canonical sector start for the type and a separate rate.
       result[12] = parameter.rawFor(value >> 6);
-      result[26] = ((value & 63) * 127 / 63).round();
+      result[26] = modulationRateControl(value & 63);
     } else if (parameter.isSwitch) {
       result[id] = value == 0 ? 0 : 127;
     } else if (parameter.choices.isNotEmpty) {
@@ -74,6 +78,19 @@ Map<int, int> ccToSysex(
   return result;
 }
 
+/// Apply one wire message to the GM40's shared modulation byte. On firmware
+/// 1.16, CC12 leaves the low bit intact and CC26 keeps the two type bits.
+/// Unlike [ccToSysex], this consumes a received controller, not a draft.
+int modulationFromControl(int cc, int value, int previous) {
+  RangeError.checkValueInInterval(value, 0, 127, 'value');
+  RangeError.checkValueInInterval(previous, 0, 255, 'previous');
+  return switch (cc) {
+    12 => (value << 1) | (previous & 1),
+    26 => (previous & 0xc0) | (value >> 1),
+    _ => throw ArgumentError.value(cc, 'cc', 'Expected CC12 or CC26'),
+  };
+}
+
 /// Decode the FSM-432's reported CC4/CC36 high/low pair into an eight-bit
 /// delay value. The low controller's top bit supplies the extra step.
 int delayFromControllers(int high, int low) {
@@ -93,10 +110,15 @@ Set<int> changedControls({
   required Map<int, int>? storedRaw,
 }) {
   if (stored == null || storedRaw == null) return const {};
-  final changed = {
-    for (final entry in stored.entries)
-      if (current[entry.key] != entry.value) entry.key,
-  };
+  final changed = <int>{};
+  for (final entry in stored.entries) {
+    final value = current[entry.key];
+    // Adjacent CC26 values can represent the same stored rate.
+    if (entry.key == 26 && value != null && value >> 1 == entry.value >> 1) {
+      continue;
+    }
+    if (value != entry.value) changed.add(entry.key);
+  }
   for (final entry in storedRaw.entries) {
     final id = entry.key;
     final raw = currentRaw[id];

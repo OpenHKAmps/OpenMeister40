@@ -39,7 +39,7 @@ class AmpSession extends ChangeNotifier {
   AmpSession({
     this.timeout = const Duration(seconds: 8),
     this.onPanelReadFailure,
-    this.canReadReverbStatus,
+    this.canReadEffectStatus,
   });
 
   /// Invalidate transport evidence if an explicit panel read on this route
@@ -47,11 +47,13 @@ class AmpSession extends ChangeNotifier {
   final void Function()? onPanelReadFailure;
 
   /// Only the workstation with a verified Deluxe 40 may poll after a sweep.
-  final bool Function()? canReadReverbStatus;
+  final bool Function()? canReadEffectStatus;
   final Duration timeout;
   Future<void> Function(List<int>)? _send;
   SimulatedAmp? _sim;
   Future<void> Function(List<int>)? _sendControl;
+  Future<void> Function(int)? _sendDelayTime;
+  Future<void> Function(int field, int code)? _sendNativeLevel;
   void Function()? _closeLive;
   Set<int> _enabledControllers = const {};
   bool _allowAudition = false;
@@ -66,9 +68,23 @@ class AmpSession extends ChangeNotifier {
   // review must never promote an unsent draft to the hardware baseline.
   _Tone? _monitorBase;
   int _liveGeneration = 0;
+  // Includes Live edits still waiting behind another driver handoff. Keep
+  // ordinary edits responsive without treating an optimistic tone as saved.
+  final _pendingLiveEdits = <int, int>{};
   bool _omni = false;
   bool get omni => _omni;
   bool get live => _sendControl != null;
+
+  /// Drafts and the simulator retain all eight bits. A CC-only Live grant
+  /// must never claim that it sent a native value.
+  bool get canEditNativeDelay => !live || _sendDelayTime != null;
+
+  /// Whether the editor can expose the full set of eight-bit level dials.
+  /// Restricted CC-only sessions keep their existing seven-bit control path.
+  bool get canEditNativeLevels =>
+      !live ||
+      (_sendNativeLevel != null &&
+          _enabledControllers.containsAll(nativeLevelFields));
   bool get hasPanel => _havePanel;
   int _revision = 0;
   PhysicalOperation? _operation;
@@ -269,11 +285,45 @@ class AmpSession extends ChangeNotifier {
   // Scoped notifier for the operation part file.
   void _announce() => notifyListeners();
 
+  /// Apply an APP preview to the simulated edit buffer only. An audition
+  /// selects the channel before changing its local controls. It leaves power,
+  /// global EQ and mute alone and carries bypasses outside the preset bytes.
+  void auditionSimulated(AmpSession app, {required bool globalEq}) {
+    final model = _sim;
+    if (model == null || app.connected) {
+      throw StateError('Audition requires APP and a simulator.');
+    }
+    final raw = GmPreset.fromValues({
+      ...app.rawValues,
+      30: _raw[30]!,
+      if (globalEq) ...{24: _raw[24]!, 25: _raw[25]!},
+    }).values;
+    final controls = app.values;
+    model.exchange(ControlChange(channel, 31, controls[31]!).encode());
+    model.revertBuffer(raw);
+    _history = null;
+    _apply(raw, preservePedals: true);
+    _preview();
+    _values[9] = model.muted ? 127 : 0;
+    for (final cc in effectLevelSwitch.values) {
+      final value = controls[cc]! >= 64 ? 127 : 0;
+      model.exchange(ControlChange(channel, cc, value).encode());
+      _control(cc, value, local: true);
+    }
+    notifyListeners();
+  }
+
   /// Audition the editor's current controls without recalling or storing a
   /// program. The transport separately enforces its own output allowlist.
   /// An interrupted audition may have changed some controls. Never retry it.
-  Future<void> audition(Map<int, int> tone) async {
+  Future<void> audition(
+    Map<int, int> tone, {
+    int? delayCode,
+    Map<int, int> nativeLevels = const {},
+  }) async {
     final send = _sendControl;
+    final sendDelay = _sendDelayTime;
+    final sendLevel = _sendNativeLevel;
     if (send == null || !canAudition || !panelCurrent || _storeArmed || busy) {
       throw StateError(
         'Read the current AMP tone and enable Live edits first.',
@@ -281,8 +331,23 @@ class AmpSession extends ChangeNotifier {
     }
     final generation = _liveGeneration;
     final snapshot = Map<int, int>.of(tone);
+    final levels = Map<int, int>.of(nativeLevels);
     for (final cc in liveControllers) {
       _validate(cc, snapshot[cc] ?? -1);
+    }
+    if (delayCode != null) {
+      RangeError.checkValueInInterval(delayCode, 0, 255, 'delayCode');
+      if (delayCode >> 1 != snapshot[4]) {
+        throw ArgumentError('Delay code does not match the audition tone.');
+      }
+    }
+    // Freeze and check both projections before the very first handoff.
+    // Library data cannot introduce a new controller or a raw frame.
+    for (final entry in levels.entries) {
+      _validateLevel(entry.key, entry.value);
+      if (entry.value >> 1 != snapshot[entry.key]) {
+        throw ArgumentError('Native level does not match the audition tone.');
+      }
     }
     // Channel selection may replace channel-local knobs. Send it first,
     // then levels before their bypass flags. Leave global EQ untouched.
@@ -325,14 +390,20 @@ class AmpSession extends ChangeNotifier {
         // A settings report can arrive between any two handoffs. Never
         // introduce global EQ writes into a local audition.
         if ((id == 24 || id == 25) && config?.globalEq != false) continue;
-        if (_effectSwitch.containsValue(id)) {
+        if (effectLevelSwitch.containsValue(id)) {
           // Some interfaces never echo the bypass controls. Supersede the
           // old indication before sending, so synchronous feedback wins.
           _switches[id] = (snapshot[id]!, EffectIndicatorSource.localSwitch);
           _values[id] = snapshot[id]!;
           _auditionSwitches.add(id);
         }
-        await send(ControlChange(channel, id, snapshot[id]!).encode());
+        if (id == 4 && delayCode != null && sendDelay != null) {
+          await sendDelay(delayCode);
+        } else if (sendLevel != null && levels.containsKey(id)) {
+          await sendLevel(id, levels[id]!);
+        } else {
+          await send(ControlChange(channel, id, snapshot[id]!).encode());
+        }
       }
       if (generation != _liveGeneration) {
         throw StateError('Audition interrupted. Verify the current tone.');
@@ -363,11 +434,14 @@ class AmpSession extends ChangeNotifier {
   /// the opt-in or reuse it when the underlying device changes.
   void enableLive(
     Future<void> Function(List<int>) sendControl, {
+    Future<void> Function(int)? sendDelayTime,
+    Future<void> Function(int field, int code)? sendNativeLevel,
     void Function()? onClose,
     Set<int> controllers = liveControllers,
     bool allowAudition = true,
   }) {
     if (!panelCurrent ||
+        _pendingLiveEdits.isNotEmpty ||
         _storeArmed ||
         busy ||
         _refreshRequired ||
@@ -387,6 +461,8 @@ class AmpSession extends ChangeNotifier {
     _allowAudition = allowAudition;
     _localDraft = false;
     _sendControl = sendControl;
+    _sendDelayTime = selected.contains(4) ? sendDelayTime : null;
+    _sendNativeLevel = sendNativeLevel;
     notifyListeners();
   }
 
@@ -396,10 +472,29 @@ class AmpSession extends ChangeNotifier {
   }
 
   void _revoke() {
+    if (_pendingLiveEdits.isNotEmpty) {
+      // Some edits may already have reached the amp. Neither the original
+      // tone nor the displayed one is authoritative. Keep an explicit read
+      // in flight and let its reply establish the new baseline.
+      _havePanel = false;
+      _refreshRequired = true;
+      _changedPanel();
+      _switches.removeWhere(
+        (cc, state) =>
+            _pendingLiveEdits.containsKey(cc) &&
+            state.$2 == EffectIndicatorSource.localSwitch,
+      );
+      _pendingLiveEdits.clear();
+      for (final level in effectLevelSwitch.keys) {
+        _updateIndicator(level);
+      }
+    }
     _history = null;
-    _cancelReverbCheck();
+    _cancelEffectChecks();
     _liveGeneration++;
     _sendControl = null;
+    _sendDelayTime = null;
+    _sendNativeLevel = null;
     _enabledControllers = const {};
     _allowAudition = false;
     final close = _closeLive;
@@ -407,17 +502,34 @@ class AmpSession extends ChangeNotifier {
     close?.call();
   }
 
-  Future<void> _transmit(int cc, int value) async {
+  Future<void> _transmit(int cc, int value, {int? nativeCode}) async {
     final send = _sendControl;
     if (send == null || _storeArmed || !canSendLive(cc)) return;
     final generation = _liveGeneration;
+    _pendingLiveEdits[cc] = (_pendingLiveEdits[cc] ?? 0) + 1;
     try {
-      await send(ControlChange(channel, cc, value).encode());
+      if (nativeCode == null) {
+        await send(ControlChange(channel, cc, value).encode());
+      } else if (cc == 4) {
+        await _sendDelayTime!(nativeCode);
+      } else {
+        await _sendNativeLevel!(cc, nativeCode);
+      }
     } catch (error) {
       if (generation != _liveGeneration) return;
       _revoke();
       _error = 'Live control stopped: $error';
       notifyListeners();
+    } finally {
+      // A completion from an old route must not settle a newer edit.
+      if (generation == _liveGeneration) {
+        final remaining = _pendingLiveEdits[cc]! - 1;
+        if (remaining == 0) {
+          _pendingLiveEdits.remove(cc);
+        } else {
+          _pendingLiveEdits[cc] = remaining;
+        }
+      }
     }
   }
 
@@ -542,6 +654,26 @@ class AmpSession extends ChangeNotifier {
   int get channel => _channel;
   Map<int, int> get values => Map.unmodifiable(_values);
   Map<int, int> get rawValues => Map.unmodifiable(_raw);
+
+  /// Snapshot for an explicit Store. Presets have no separate bypass flags.
+  /// Keep the live levels intact for editing, Revert and raw bank transfers.
+  /// A compact status hint alone may dim an LED but cannot erase a level.
+  Map<int, int> get storeValues {
+    if (_pendingLiveEdits.isNotEmpty) {
+      throw StateError('Wait for Live edits to finish before storing.');
+    }
+    return {
+      ..._raw,
+      for (final entry in effectLevelSwitch.entries)
+        if (_bypassedForStore(entry.value)) entry.key: 0,
+    };
+  }
+
+  bool _bypassedForStore(int toggle) {
+    if (_switches[toggle] case final explicit?) return explicit.$1 < 64;
+    return _config?.compact == false && _candidateMutes.contains(toggle);
+  }
+
   Map<int, Map<int, int>> get bank => _bank;
   Map<int, Map<int, int>> get rawBank => _rawBank;
 
@@ -579,6 +711,7 @@ class AmpSession extends ChangeNotifier {
     _reportedSlot = null;
     _expectedProgram = null;
     _refreshRequired = false;
+    _pendingLiveEdits.clear();
     _revoke();
     _finish(closing: true);
     _send = null;
@@ -762,7 +895,7 @@ class AmpSession extends ChangeNotifier {
     _delivered = false;
     _timer?.cancel();
     _timer = null;
-    _checkingReverb = false;
+    _checkingEffects.clear();
     _pending?.complete();
     _pending = null;
     _read = null;
@@ -826,7 +959,6 @@ class AmpSession extends ChangeNotifier {
   Future<void> requestConfig({Duration? readTimeout}) =>
       _query(_Read.config, readTimeout: readTimeout);
 
-  static const _effectSwitch = {1: 52, 28: 53, 29: 54};
   final _switches = <int, (int, EffectIndicatorSource)>{};
   final _candidateMutes = <int>{};
   final _auditionSwitches = <int>{};
@@ -834,7 +966,7 @@ class AmpSession extends ChangeNotifier {
   /// A direct toggle wins over inferred state, including when the level is
   /// zero. The level itself is always available separately in [rawValues].
   EffectIndicatorSource effectIndicatorSource(int switchCc) {
-    if (!_effectSwitch.containsValue(switchCc)) {
+    if (!effectLevelSwitch.containsValue(switchCc)) {
       throw ArgumentError.value(switchCc, 'switchCc');
     }
     if (_switches[switchCc] case final explicit?) return explicit.$2;
@@ -844,48 +976,72 @@ class AmpSession extends ChangeNotifier {
         : EffectIndicatorSource.level;
   }
 
-  Timer? _reverbTimer;
-  bool _checkingReverb = false;
+  Timer? _effectTimer;
+  final _queuedEffectChecks = <int>{};
+  final _checkingEffects = <int>{};
 
-  void _cancelReverbCheck() {
-    _reverbTimer?.cancel();
-    _reverbTimer = null;
-    _checkingReverb = false;
+  // A newer switch or local gesture supersedes only that effect. Changing
+  // routes, programs, drafts or Live permissions retires the entire batch.
+  void _cancelEffectChecks([int? switchCc]) {
+    if (switchCc == null) {
+      _queuedEffectChecks.clear();
+      _checkingEffects.clear();
+    } else {
+      _queuedEffectChecks.remove(switchCc);
+      _checkingEffects.remove(switchCc);
+    }
+    if (_queuedEffectChecks.isEmpty) {
+      _effectTimer?.cancel();
+      _effectTimer = null;
+    }
   }
 
-  // A physical knob reports parameter 29 without necessarily sending CC54.
-  // Coalesce a sweep into one read. Never translate feedback into a CC.
-  void _recheckReverb() {
-    _cancelReverbCheck();
-    bool eligible() =>
-        panelCurrent &&
-        (!busy || readingSettings && _operation == null) &&
-        !storeArmed &&
-        canReadReverbStatus?.call() == true;
-    if (!eligible()) return;
+  bool get _canReadEffectStatus =>
+      panelCurrent &&
+      !hasLocalDraft &&
+      !storeArmed &&
+      !_auditioning &&
+      _operation == null &&
+      (!busy || readingSettings) &&
+      canReadEffectStatus?.call() == true;
+
+  // Native level reports can arrive without a matching bypass message.
+  // Coalesce overlapping sweeps into one settings read, never a CC write.
+  void _recheckEffect(int switchCc) {
+    if (!_canReadEffectStatus) {
+      _cancelEffectChecks(switchCc);
+      return;
+    }
+    // A read already on the wire predates this movement. Its answer can
+    // still resolve other effects but cannot override this newer gesture.
+    _checkingEffects.remove(switchCc);
+    _queuedEffectChecks.add(switchCc);
+    _effectTimer?.cancel();
     late final Timer timer;
     timer = Timer(const Duration(milliseconds: 250), () async {
-      // A poll or an earlier sweep can still own the config response.
-      // Wait for its handoff, then read once for the latest knob position.
       if (readingSettings) await _pending!.future;
-      if (!identical(timer, _reverbTimer)) return;
-      _reverbTimer = null;
-      if (!eligible() || busy) return;
-      _checkingReverb = true;
+      if (!identical(timer, _effectTimer)) return;
+      _effectTimer = null;
+      if (!_canReadEffectStatus || busy) {
+        _queuedEffectChecks.clear();
+        return;
+      }
+      _checkingEffects.addAll(_queuedEffectChecks);
+      _queuedEffectChecks.clear();
       unawaited(requestConfig());
     });
-    _reverbTimer = timer;
+    _effectTimer = timer;
   }
 
   void _forgetEffects() {
-    _cancelReverbCheck();
+    _cancelEffectChecks();
     _switches.clear();
     _auditionSwitches.clear();
     _candidateMutes.clear();
   }
 
   void _updateIndicator(int level) {
-    final cc = _effectSwitch[level];
+    final cc = effectLevelSwitch[level];
     if (cc == null) return;
     // Native value 1 is above minimum even though it projects to CC 0.
     _values[cc] =
@@ -908,7 +1064,7 @@ class AmpSession extends ChangeNotifier {
     if (config.modulationMuted) _candidateMutes.add(52);
     if (config.delayMuted) _candidateMutes.add(53);
     if (config.reverbMuted) _candidateMutes.add(54);
-    for (final level in _effectSwitch.keys) {
+    for (final level in effectLevelSwitch.keys) {
       _updateIndicator(level);
     }
   }
@@ -916,7 +1072,7 @@ class AmpSession extends ChangeNotifier {
   /// A preset contains levels but no transient effect bypass states.
   static Map<int, int> _controls(Map<int, int> raw) {
     final cc = {...defaultValues, ...sysexToCc(raw)};
-    for (final pair in _effectSwitch.entries) {
+    for (final pair in effectLevelSwitch.entries) {
       cc[pair.value] = raw[pair.key] == 0 ? 0 : 127;
     }
     return cc;
@@ -936,7 +1092,7 @@ class AmpSession extends ChangeNotifier {
     _raw = {...raw};
     _values = _controls(raw);
     if (preserveEffects) {
-      for (final level in _effectSwitch.keys) {
+      for (final level in effectLevelSwitch.keys) {
         _updateIndicator(level);
       }
     }
@@ -988,8 +1144,12 @@ class AmpSession extends ChangeNotifier {
     _history = null;
     _apply(raw);
     _preview();
-    _values.addAll(values);
-    for (final cc in _effectSwitch.values) {
+    // Keep the canonical type and rate projected by _apply. A raw controller
+    // alias must not make an unchanged preset look edited.
+    for (final entry in values.entries) {
+      if (entry.key != 12 && entry.key != 26) _values[entry.key] = entry.value;
+    }
+    for (final cc in effectLevelSwitch.values) {
       if (values[cc] case final value?) {
         _switches[cc] = (value, EffectIndicatorSource.localSwitch);
       }
@@ -1013,7 +1173,11 @@ class AmpSession extends ChangeNotifier {
   }
 
   void _control(int cc, int value, {bool local = false}) {
-    if (cc == 54 || (cc == 29 && local)) _cancelReverbCheck();
+    if (effectLevelSwitch.containsValue(cc)) {
+      _cancelEffectChecks(cc);
+    } else if (local && effectLevelSwitch.containsKey(cc)) {
+      _cancelEffectChecks(effectLevelSwitch[cc]!);
+    }
     if (cc == 16) {
       _program(value);
     } else if (cc == 80) {
@@ -1023,16 +1187,26 @@ class AmpSession extends ChangeNotifier {
         _changedPanel();
         _revoke();
       }
+    } else if (cc == 4) {
+      // Standalone CC4 supplies the high seven bits on GM40 firmware 1.16.
+      // A following CC36 can still refine the least significant bit.
+      _setNative(4, value << 1);
     } else if (cc == 36) {
       _raw[4] = delayFromControllers(_values[4]!, value);
+    } else if (cc == 12 || cc == 26) {
+      // A received CC12 inherits the last physical rate bit, even if a
+      // Monitor draft has changed it locally. CC26 leaves the draft type
+      // intact and _observeRevertInput updates only the baseline rate.
+      final previous = cc == 12 && !local
+          ? _monitorBase?.raw[12] ?? _raw[12]!
+          : _raw[12]!;
+      final packed = modulationFromControl(cc, value, previous);
+      _raw[12] = packed;
+      _values.addAll(sysexToCc({12: packed}));
     } else if (byCc.containsKey(cc)) {
-      if (cc == 12) {
-        _values.addAll(sysexToCc({12: (value << 1) | 1}));
-      } else {
-        _values[cc] = value;
-      }
+      _values[cc] = value;
       _raw = ccToSysex(_values, original: _raw);
-      if (_effectSwitch.containsValue(cc)) {
+      if (effectLevelSwitch.containsValue(cc)) {
         _auditionSwitches.remove(cc);
         _switches[cc] = (
           value,
@@ -1046,11 +1220,53 @@ class AmpSession extends ChangeNotifier {
     }
   }
 
-  void edit(int cc, int raw) {
+  void _setNative(int field, int code) {
+    _raw[field] = code;
+    _values[field] = code >> 1;
+    if (effectLevelSwitch[field] case final toggle?) {
+      _cancelEffectChecks(toggle);
+      if (connected) _updateIndicator(field);
+    }
+  }
+
+  static void _validateLevel(int field, int code) {
+    if (!nativeLevelFields.contains(field)) {
+      throw ArgumentError.value(field, 'field', 'Expected a level dial.');
+    }
+    RangeError.checkValueInInterval(code, 0, 255, 'code');
+  }
+
+  /// Change one full-resolution level without altering its bypass switch.
+  /// Workstation applies the paired switch gesture when appropriate.
+  void editNativeLevel(int field, int code) {
+    _validateLevel(field, code);
+    if (live && (_sendNativeLevel == null || !canSendLive(field))) {
+      throw StateError('Native level is unavailable on this Live route.');
+    }
+    if (code != _raw[field]) _edit(field, code >> 1, nativeCode: code);
+  }
+
+  /// Edit the full preset byte even if its seven-bit projection is unchanged.
+  void editDelayTime(int code) {
+    RangeError.checkValueInInterval(code, 0, 255, 'code');
+    if (!canEditNativeDelay) {
+      throw StateError('Native Delay Time is unavailable on this Live route.');
+    }
+    _edit(4, code >> 1, nativeCode: code);
+  }
+
+  void edit(int cc, int raw) => _edit(cc, raw);
+
+  void _edit(int cc, int raw, {int? nativeCode}) {
     if (_auditioning) {
       throw StateError('Wait for the audition to finish before editing.');
     }
     _validate(cc, raw);
+    // Two adjacent CC26 values describe the same rate. Keep explicit Live
+    // messages on the wire without creating a draft or claiming an edit
+    // that could later undo somebody else's speed change.
+    final sameRate = cc == 26 && (raw >> 1) == (_raw[12]! & 63);
+    if (sameRate && !live) return;
     if (_send != null && !live && (liveControllers.contains(cc) || cc == 30)) {
       if (panelCurrent) _monitorBase ??= _snapshotTone();
       _localDraft = true;
@@ -1063,7 +1279,8 @@ class AmpSession extends ChangeNotifier {
         _finish();
       }
     }
-    if (liveControllers.contains(cc) || (cc == 30 && _send == null)) {
+    if (!sameRate &&
+        (liveControllers.contains(cc) || (cc == 30 && _send == null))) {
       if (_history == null || _history!.redo) {
         _history = _ToneHistory(_snapshotTone());
       }
@@ -1072,6 +1289,16 @@ class AmpSession extends ChangeNotifier {
     }
     _delayChannel = null;
     _changedPanel();
+    if (nativeCode != null) {
+      if (_sim case final amp?) {
+        receive(amp.exchange(GmSysex.writeParameter(cc, nativeCode)));
+      } else {
+        _setNative(cc, nativeCode);
+        unawaited(_transmit(cc, raw, nativeCode: nativeCode));
+        notifyListeners();
+      }
+      return;
+    }
     // The editor presents separate effect type and speed controls. CC12
     // carries both on the wire, so keep speed when only type changes.
     final wireValue = cc == 12
@@ -1080,14 +1307,7 @@ class AmpSession extends ChangeNotifier {
     if (_sim case final amp?) {
       receive(amp.exchange(ControlChange(channel, cc, wireValue).encode()));
     } else {
-      if (cc == 12) {
-        // Keep the full six-bit rate in local drafts. A physical report
-        // later resolves the actual, coarser value sent on the MIDI cable.
-        _values[12] = byCc[12]!.rawFor(byCc[12]!.indexFor(raw));
-        _raw = ccToSysex(_values, original: _raw);
-      } else {
-        _control(cc, raw, local: true);
-      }
+      _control(cc, wireValue, local: true);
       unawaited(_transmit(cc, wireValue));
       notifyListeners();
     }
@@ -1095,7 +1315,7 @@ class AmpSession extends ChangeNotifier {
 
   /// A preview and the currently sounding program can now differ.
   void _preview({bool abandonRead = true}) {
-    _cancelReverbCheck();
+    _cancelEffectChecks();
     _panelAddress = null;
     // An APP selection or load also supersedes a pending local Store.
     _changedPanel();
@@ -1141,7 +1361,7 @@ class AmpSession extends ChangeNotifier {
     _havePanel = false;
     _forgetPerformance();
     _forgetEffects();
-    for (final level in _effectSwitch.keys) {
+    for (final level in effectLevelSwitch.keys) {
       _updateIndicator(level);
     }
     if (_read == _Read.editBuffer && _dispatched) {
@@ -1208,11 +1428,11 @@ class AmpSession extends ChangeNotifier {
                     : updated[id]!;
               }
               _updateIndicator(id);
-              if (id == 29) {
-                if ((_values[54]! >= 64) != (v != 0)) {
-                  _recheckReverb();
+              if (effectLevelSwitch[id] case final switchCc?) {
+                if ((_values[switchCc]! >= 64) != (v != 0)) {
+                  _recheckEffect(switchCc);
                 } else {
-                  _cancelReverbCheck();
+                  _cancelEffectChecks(switchCc);
                 }
               }
             }
@@ -1284,14 +1504,17 @@ class AmpSession extends ChangeNotifier {
             if (!listEquals(_config?.bytes, reported.bytes)) _revision++;
             _config = reported;
             _reportedMute = reported.globalMute;
-            if (_checkingReverb &&
-                _read == _Read.config &&
+            if (_checkingEffects.isNotEmpty &&
+                readingSettings &&
                 _dispatched &&
+                !_answered &&
                 !reported.compact &&
-                canReadReverbStatus?.call() == true) {
-              // Resolve the old bypass against fresh long-format status.
-              // A later switch input cancels this check before it can win.
-              _switches.remove(54);
+                _canReadEffectStatus) {
+              // Only this query's still-current switches defer to the real
+              // bypass bits. Unrelated and newer switch inputs stay explicit.
+              for (final cc in _checkingEffects) {
+                _switches.remove(cc);
+              }
             }
             if (!_selectedPreview && !_recoveredDraft) _observeMutes(reported);
             _values[9] = reported.globalMute ? 127 : 0;

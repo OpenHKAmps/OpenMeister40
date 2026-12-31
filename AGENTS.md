@@ -7,6 +7,7 @@ Standalone Flutter editor for the GrandMeister Deluxe 40. Run commands from the 
 - Use the simulator and synthetic banks by default. Get explicit authorization before contacting physical equipment. Start read-only. Never send edits, program changes, Store, restore or power commands without approval for that operation.
 - Preserve existing backups and unknown preset bytes. Never replay captures on a physical port. Use [offline replay](docs/command-replay.md).
 - Keep user banks, captures, proprietary assets and signing material out of Git and builds. Follow [research handling](docs/research.md#local-research-root). Preserve license notices.
+- Before inferring official behavior, check the [installed GM40Remote build and static evidence](docs/research.md#installed-app-inspection). Keep the two amp models separate.
 
 ## Where to change behavior
 

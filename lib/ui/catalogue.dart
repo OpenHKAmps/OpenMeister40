@@ -121,7 +121,7 @@ class _BankCatalogueState extends State<BankCatalogue> {
             const SizedBox(height: 12),
             Text(
               known
-                  ? 'Matches the community bank in GM40Remote and Hughes-KettnerRemote. Manufacturer authenticity is unverified.'
+                  ? 'Presets 1–90 match the names and tones in the official GM40Remote 1.1.1 tables. Those tables do not include presets 91–128.'
                   : 'This file passed format checks. Its factory origin is unverified.',
             ),
             const SizedBox(height: 12),

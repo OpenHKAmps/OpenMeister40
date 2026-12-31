@@ -4,46 +4,120 @@ class LibrarySource {
   const LibrarySource({
     required this.title,
     required this.names,
+    this.originalNames,
+    this.emptySlots = const {},
     required this.presets,
+    this.nativeValues,
+    this.delayCodes,
     this.index,
     this.activePresetNumber,
     this.readOnly = false,
     this.authors = const [],
-  }) : assert(names.length == presets.length);
+  }) : assert(names.length == presets.length),
+       assert(originalNames == null || originalNames.length == presets.length),
+       assert(nativeValues == null || nativeValues.length == presets.length),
+       assert(delayCodes == null || delayCodes.length == presets.length);
 
   final String title;
   final List<String> names;
+
+  /// Archive names before applying display labels such as “No name”. A
+  /// names-only source supplies its stored names directly through [names].
+  final List<String?>? originalNames;
+
+  /// Slots known to be empty in the original archive. An unrecognised
+  /// record still gets a prompt, even if its display name looks empty.
+  final Set<int> emptySlots;
   final List<Map<int, int>> presets;
+
+  /// Original SysEx fields by slot. Keep them with the source snapshot so
+  /// a copied or renamed entry retains level steps hidden by its CC values.
+  final List<Map<int, int>>? nativeValues;
+
+  /// Native Delay Time for each source slot, when available. Adjacent
+  /// positions can share a CC value, even after a draft copy or rename.
+  final List<int>? delayCodes;
   final int? index;
   final int? activePresetNumber;
   final bool readOnly;
   final List<String?> authors;
 
-  LibraryEntry entry(int slot) => LibraryEntry._(this, slot, names[slot]);
+  LibraryEntry entry(int slot) => LibraryEntry._(this, slot);
 }
 
 /// Reference to an original preset. Saving can copy the entire record,
 /// including unrecognized metadata, even after multiple moves or renames.
 /// Only an explicitly empty slot has no source.
 class LibraryEntry {
-  const LibraryEntry._(this.source, this.slot, this.name);
-  const LibraryEntry.empty() : this._(null, 0, 'Empty preset');
+  const LibraryEntry._(
+    this.source,
+    this.slot, {
+    this.nameOverride,
+    this.authorOverride,
+  });
+  const LibraryEntry.empty() : this._(null, 0);
 
   final LibrarySource? source;
   final int slot;
-  final String name;
+
+  /// Null means retain the original archive field, including its distinction
+  /// between nil and blank. An explicitly cleared credit uses an empty string.
+  final String? nameOverride;
+  final String? authorOverride;
+
+  String? get _originalName {
+    final originals = source?.originalNames;
+    return originals == null ? source?.names[slot] : originals[slot];
+  }
+
+  String? get _originalAuthor {
+    final authors = source?.authors;
+    return authors == null || slot >= authors.length ? null : authors[slot];
+  }
+
+  /// Display labels never become archive metadata just by opening Rename.
+  String get name => nameOverride ?? source?.names[slot] ?? 'Empty preset';
+  String? get storedName => nameOverride ?? _originalName;
+  String? get author => authorOverride ?? _originalAuthor;
+
+  /// A custom label or credit protects a placeholder from silent truncation.
+  /// A source preset can have a default name and still contain a tone.
+  bool get isPlaceholder =>
+      source == null && nameOverride == null && authorOverride == null;
+
+  /// Treat a freshly inserted blank and a saved default the same way.
+  bool get isVacant =>
+      nameOverride == null &&
+      authorOverride == null &&
+      (source == null || source!.emptySlots.contains(slot));
 
   /// Author is stored separately, so a rename never flattens the credit
   /// into the preset name in exported archives.
   String get label {
-    final authors = source?.authors;
-    if (authors == null || slot >= authors.length) return name;
-    final author = authors[slot]?.trim() ?? '';
-    return author.isEmpty ? name : '$name - $author';
+    final credit = author?.trim() ?? '';
+    return credit.isEmpty ? name : '$name - $credit';
   }
 
   Map<int, int> get values => source?.presets[slot] ?? const {};
-  LibraryEntry renamed(String name) => LibraryEntry._(source, slot, name);
+  Map<int, int>? get nativeValues => source?.nativeValues?[slot];
+  int? get delayCode => nativeValues?[4] ?? source?.delayCodes?[slot];
+
+  /// Edit either field without flattening the label or losing an earlier
+  /// pending change to the other field. Returning to the original clears
+  /// that override, including a credit added to a previously nil author.
+  LibraryEntry renamed(String? name, {String? author}) {
+    String? override(String? value, String? original) =>
+        value == (original ?? '') ? null : value;
+    final nextName = override(name ?? storedName, _originalName);
+    final nextAuthor = override(author ?? this.author, _originalAuthor);
+    if (nextName == nameOverride && nextAuthor == authorOverride) return this;
+    return LibraryEntry._(
+      source,
+      slot,
+      nameOverride: nextName,
+      authorOverride: nextAuthor,
+    );
+  }
 }
 
 /// Fixed-length draft for the Manage screen. Each undo frame stores only

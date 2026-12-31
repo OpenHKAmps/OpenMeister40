@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openmeister40/amp/parameters.dart';
 import 'package:openmeister40/midi/transport.dart';
 import 'package:openmeister40/protocol/sysex.dart';
 import 'package:openmeister40/session/amp_session.dart';
@@ -99,7 +100,7 @@ void main() {
     }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
   }
 
-  scenario('Revert uses the observed fine rate after a coarse type echo', (
+  scenario('all 11 native levels keep odd steps through Live and Revert', (
     tester,
     studio,
     driver,
@@ -107,23 +108,202 @@ void main() {
     driver.interrupted = 0;
     await studio.midi.connect('A', 'A');
     await tester.pump();
-    driver.writes.clear();
-    driver.emit(GmSysex.reportParameter(12, 16));
-    expect(studio.amp.values[26], 32);
-    studio.edit(26, 127);
     studio.enableLive();
+    driver.writes.clear();
+    final amp = studio.amp;
+    final before = amp.rawValues;
+    final after = {
+      ...before,
+      for (final field in nativeLevelFields) field: before[field]! ^ 1,
+    };
+    for (final field in nativeLevelFields) {
+      studio.editNativeLevel(field, after[field]!);
+      await tester.pump();
+      expect(amp.values[field], before[field]! >> 1);
+    }
+    expect(amp.rawValues, after);
+    expect(
+      driver.writes.where((w) => w.bytes.first == 0xf0).map((w) => w.bytes),
+      [
+        for (final field in nativeLevelFields)
+          GmSysex.writeParameter(field, after[field]!),
+      ],
+    );
+    await amp.revertTone(amp.toneRevert!);
+    await tester.pump();
+    expect(amp.rawValues, before);
+    await amp.revertTone(amp.toneRevert!);
+    await tester.pump();
+    expect(amp.rawValues, after);
+    final panel = driver.model.exchange(GmSysex.requestEditBuffer());
+    expect(GmSysex.decode(panel).preset.values, after);
+  });
+
+  scenario(
+    'invalid or unrelated native values abort before any audition output',
+    (tester, studio, driver) async {
+      driver.interrupted = 0;
+      await studio.midi.connect('A', 'A');
+      await tester.pump();
+      studio.enableLive();
+      driver.writes.clear();
+      final tone = studio.app.values;
+      for (final levels in [
+        {30: 0},
+        {4: 0},
+        {31: 0},
+        {29: 256},
+        {21: -1},
+        {21: (tone[21]! ^ 1) << 1},
+      ]) {
+        await expectLater(
+          studio.amp.audition(tone, nativeLevels: levels),
+          throwsArgumentError,
+        );
+      }
+      expect(driver.writes, isEmpty);
+      expect(studio.amp.live, isTrue);
+    },
+  );
+
+  scenario('Delay Time keeps its low bit through Live, Revert and Redo', (
+    tester,
+    studio,
+    driver,
+  ) async {
+    driver.interrupted = 0;
+    await studio.midi.connect('A', 'A');
+    await tester.pump();
+    driver.emit(GmSysex.reportParameter(4, 106));
+    driver.writes.clear();
+    studio.editDelayTime(13);
+    expect(studio.amp.rawValues[4], 13);
+    studio.enableLive();
+    expect(studio.amp.rawValues[4], 106);
     expect(driver.writes, isEmpty);
-    studio.edit(12, 96);
+    final start = studio.amp.rawValues;
+    final bypass = studio.amp.values[53];
+    studio.editDelayTime(107);
     await tester.pump();
-    expect(studio.amp.values[26], 34);
+    expect(studio.amp.values[4], 53);
+    expect(studio.amp.toneRevert!.controls, [4]);
     await studio.amp.revertTone(studio.amp.toneRevert!);
-    await tester.pump();
+    expect(studio.amp.rawValues, start);
+    await studio.amp.revertTone(studio.amp.toneRevert!);
+    expect(studio.amp.rawValues, {...start, 4: 107});
+    expect(studio.amp.values[53], bypass);
     expect(driver.writes.map((event) => event.bytes), [
-      [0xb0, 12, 104],
-      [0xb0, 12, 8],
-      [0xb0, 26, 32],
+      for (final code in [107, 106, 107]) GmSysex.writeParameter(4, code),
     ]);
-    expect(studio.amp.rawValues[12], 16);
+    studio.amp.disableLive();
+    studio.editDelayTime(255);
+    await tester.pump();
+    expect(driver.writes, hasLength(3));
+  });
+
+  scenario('native delay cannot bypass a grant or survive revocation', (
+    tester,
+    studio,
+    driver,
+  ) async {
+    driver.interrupted = 0;
+    final midi = studio.midi;
+    await midi.connect('A', 'A');
+    await tester.pump();
+    driver.writes.clear();
+    final restricted = midi.beginLive(channel: 1, controllers: {29});
+    await expectLater(restricted.sendDelayTime(107), throwsStateError);
+    expect(restricted.active, isFalse);
+    for (final id in [4, 9, 30, 56]) {
+      final plain = midi.beginLive(channel: 1);
+      await expectLater(
+        plain.send(GmSysex.writeParameter(id, 1)),
+        throwsStateError,
+      );
+      await expectLater(
+        midi.send(GmSysex.writeParameter(id, 1)),
+        throwsStateError,
+      );
+    }
+    final grant = midi.beginLive(channel: 1, controllers: {4});
+    await expectLater(grant.sendDelayTime(-1), throwsRangeError);
+    await expectLater(grant.sendDelayTime(256), throwsRangeError);
+    expect(driver.writes, isEmpty);
+    final barrier = Completer<void>();
+    driver.onWrite = (_) => barrier.future;
+    final first = expectLater(grant.sendDelayTime(13), throwsStateError);
+    final queued = expectLater(grant.sendDelayTime(107), throwsStateError);
+    expect(driver.writes.single.bytes, GmSysex.writeParameter(4, 13));
+    driver.emit([0xb0, 80, 127]);
+    expect(grant.active, isFalse);
+    barrier.complete();
+    await Future.wait([first, queued]);
+    expect(driver.writes, hasLength(1));
+  });
+
+  scenario('Audition uses one native time write and verifies the panel', (
+    tester,
+    studio,
+    driver,
+  ) async {
+    driver.interrupted = 0;
+    await studio.midi.connect('A', 'A');
+    await tester.pump();
+    await studio.amp.requestConfig();
+    studio.enableLive();
+    driver.writes.clear();
+    final tone = {...studio.app.values, 4: 53};
+    await expectLater(
+      studio.amp.audition(tone, delayCode: 13),
+      throwsArgumentError,
+    );
+    expect(driver.writes, isEmpty);
+    await studio.amp.audition(tone, delayCode: 107);
+    await tester.pump();
+    final bytes = driver.writes.map((w) => w.bytes);
+    expect(bytes.where((b) => b.first == 0xf0), [
+      GmSysex.writeParameter(4, 107),
+      GmSysex.requestEditBuffer(),
+      GmIdentity.request(),
+    ]);
+    expect(bytes.where((b) => b.first == 0xb0 && b[1] == 4), isEmpty);
+    expect(studio.amp.rawValues[4], 107);
+    expect(studio.amp.live, isFalse);
+  });
+
+  scenario('Live type-only Revert preserves odd and even rates without CC26', (
+    tester,
+    studio,
+    driver,
+  ) async {
+    driver.interrupted = 0;
+    await studio.midi.connect('A', 'A');
+    await tester.pump();
+    for (final rate in [16, 17]) {
+      driver.writes.clear();
+      driver.model.load({...studio.amp.rawValues, 12: rate});
+      driver.emit(GmSysex.reportParameter(12, rate));
+      expect(studio.amp.values[26], rate * 2);
+      studio.edit(26, 127);
+      studio.enableLive();
+      expect(driver.writes, isEmpty);
+      studio.edit(12, 96);
+      await tester.pump();
+      expect(studio.amp.rawValues[12], 192 + rate);
+      expect(studio.amp.toneRevert!.controls, [12]);
+      await studio.amp.revertTone(studio.amp.toneRevert!);
+      await tester.pump();
+      expect(studio.amp.rawValues[12], rate);
+      await studio.amp.revertTone(studio.amp.toneRevert!);
+      await tester.pump();
+      expect(studio.amp.rawValues[12], 192 + rate);
+      expect(driver.writes.map((event) => event.bytes), [
+        [0xb0, 12, 104],
+        [0xb0, 12, 8],
+        [0xb0, 12, 104],
+      ]);
+      studio.amp.disableLive();
+    }
   });
 
   for (final source in ['local', 'selected channel', 'other channel']) {
@@ -636,33 +816,111 @@ void main() {
     expect(studio.app.values[21], 45);
   });
 
-  for (final bypassed in [false, true]) {
-    scenario(
-      'physical Reverb sweep reconciles previous off against bypass=$bypassed',
-      (tester, studio, driver) async {
-        driver.interrupted = 0;
-        await studio.midi.connect('A', 'A');
-        await tester.pump();
-        studio.enableLive();
-        studio.edit(54, 0);
-        await tester.pump();
-        expect(studio.amp.values[54], 0);
-        driver.writes.clear();
-        // Model the knob reporting a level but no switch message.
-        if (!bypassed) driver.model.exchange([0xb0, 54, 127]);
-        for (final value in [41, 42, 43]) {
-          driver.emit(GmSysex.reportParameter(29, value));
-          await tester.pump(const Duration(milliseconds: 100));
-        }
-        expect(driver.writes, isEmpty);
-        await tester.pump(const Duration(milliseconds: 300));
-        expect(driver.writes.single.bytes, GmSysex.requestConfig());
-        expect(studio.amp.values[54], bypassed ? 0 : 127);
-        expect(studio.amp.live, isTrue);
-        expect(studio.amp.reading, isFalse);
-      },
-    );
+  scenario('firmware 1.16 effect levels alone retain the bypass mask', (
+    tester,
+    studio,
+    driver,
+  ) async {
+    driver.interrupted = 0;
+    await studio.midi.connect('A', 'A');
+    await tester.pump();
+    studio.enableLive();
+    // The three masks and native readbacks came from a wired GM40. Exercise
+    // the same session-only control followed by a full editor gesture.
+    for (final (level, toggle, mask) in [
+      (29, 54, 8),
+      (28, 53, 4),
+      (1, 52, 2),
+    ]) {
+      studio.edit(toggle, 0);
+      await tester.pump();
+      driver.writes.clear();
+      studio.amp.edit(level, 1);
+      await tester.pump();
+      await studio.amp.requestConfig();
+      expect(studio.amp.rawValues[level], 2);
+      expect(studio.amp.config!.bytes[1], mask);
+      expect(studio.amp.values[toggle], 0);
+      studio.edit(level, 2);
+      await tester.pump();
+      await studio.amp.requestConfig();
+      expect(studio.amp.rawValues[level], 4);
+      expect(studio.amp.config!.bytes[1], 0);
+      expect(studio.amp.values[toggle], 127);
+      expect(driver.writes.map((w) => w.bytes).where((b) => b.first == 0xb0), [
+        [0xb0, level, 1],
+        [0xb0, level, 2],
+        [0xb0, toggle, 127],
+      ]);
+    }
+  });
+
+  for (final (level, toggle, effect) in [
+    (1, 52, 'Modulation'),
+    (28, 53, 'Delay'),
+    (29, 54, 'Reverb'),
+  ]) {
+    for (final bypassed in [false, true]) {
+      scenario(
+        'physical $effect sweep reconciles previous off against bypass=$bypassed',
+        (tester, studio, driver) async {
+          driver.interrupted = 0;
+          await studio.midi.connect('A', 'A');
+          await tester.pump();
+          studio.enableLive();
+          studio.edit(toggle, 0);
+          await tester.pump();
+          expect(studio.amp.values[toggle], 0);
+          driver.writes.clear();
+          // Model the knob reporting a level but no switch message.
+          if (!bypassed) driver.model.exchange([0xb0, toggle, 127]);
+          for (final value in [41, 42, 43]) {
+            driver.emit(GmSysex.reportParameter(level, value));
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+          expect(driver.writes, isEmpty);
+          await tester.pump(const Duration(milliseconds: 300));
+          expect(driver.writes.single.bytes, GmSysex.requestConfig());
+          expect(studio.amp.values[toggle], bypassed ? 0 : 127);
+          expect(studio.amp.live, isTrue);
+          expect(studio.amp.reading, isFalse);
+        },
+      );
+    }
   }
+
+  scenario('one status read reconciles a mixed sweep and retains newer input', (
+    tester,
+    studio,
+    driver,
+  ) async {
+    driver.interrupted = 0;
+    await studio.midi.connect('A', 'A');
+    await tester.pump();
+    driver.writes.clear();
+    driver.ignoreConfig = true;
+    for (final (level, toggle) in [(1, 52), (28, 53), (29, 54)]) {
+      driver.emit([0xb0, toggle, 0]);
+      driver.emit(GmSysex.reportParameter(level, 89));
+    }
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(driver.writes.single.bytes, GmSysex.requestConfig());
+    driver.emit(GmSysex.reportParameter(53, 0));
+    driver.emit(GmSysex.reportConfig([0, 0, 0, 0]));
+    await tester.pump();
+    expect(studio.amp.values[52], 127);
+    expect(studio.amp.values[53], 0);
+    expect(studio.amp.values[54], 127);
+    expect(
+      studio.amp.effectIndicatorSource(53),
+      EffectIndicatorSource.switchInput,
+    );
+    driver.emit(GmSysex.reportParameter(1, 0));
+    driver.emit(GmSysex.reportParameter(28, 122));
+    await studio.midi.disconnect();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(driver.writes, hasLength(1));
+  });
 
   scenario('newer Reverb switch takes priority over delayed status', (
     tester,

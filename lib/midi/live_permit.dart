@@ -40,6 +40,41 @@ final class MidiLivePermit {
     _check();
   }
 
+  /// Send an eight-bit level on a verified wired route. The native field
+  /// must also belong to this grant's frozen controller subset. Delay Time
+  /// has a separate entry point and packed fields have no native grant.
+  Future<void> sendNativeLevel(int field, int code) async {
+    _check();
+    if (!_route._wiredBeta ||
+        !nativeLevelFields.contains(field) ||
+        !controllers.contains(field)) {
+      _route.revokeLive();
+      throw StateError(
+        'Native level does not match the wired Live permission.',
+      );
+    }
+    // The codec range-checks the full integer before packing the two bytes.
+    final message = List<int>.unmodifiable(GmSysex.writeParameter(field, code));
+    await _route._write(message, live: this);
+    _check();
+  }
+
+  /// Construct the Delay Time frame here so an editor
+  /// cannot supply another parameter, address or command. The output queue
+  /// rechecks this same grant and wired identity before driver handoff.
+  Future<void> sendDelayTime(int code) async {
+    _check();
+    if (!_route._wiredBeta || !controllers.contains(4)) {
+      _route.revokeLive();
+      throw StateError(
+        'Native Delay Time requires a verified GM40 Live route.',
+      );
+    }
+    final message = GmSysex.writeParameter(4, code);
+    await _route._write(message, live: this);
+    _check();
+  }
+
   void _check() {
     if (!active ||
         routeRevision != _route.routeRevision ||

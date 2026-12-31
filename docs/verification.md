@@ -4,6 +4,66 @@
 
 Short commit IDs identify historical test builds. Some are no longer in the local Git history after consolidation.
 
+## Official app comparison, December 31, 2026
+
+- **Static inspection.** [GM40Remote 1.1.1 (25022702)](research.md#installed-app-inspection) supplied the document identifier, MIME type, editor behavior and protocol evidence. Both Apple targets import the declared type. [All 90 local factory records](research.md#installed-factory-tables) matched by name and 16-byte representation. No reference data ships in the editor.
+- **File exchange.** The [archive check](libraries.md) compared all 13 pinned artist libraries and a synthetic Apple Foundation archive after Dart re-export. All 14 graphs matched and Foundation decoded every export. No official app import or re-export was observed.
+- **Library actions.** [Manager tests](../test/library_view_test.dart) cover occupied and empty destinations, cancellation, duplicate titles and credits. [Save and reopen](../test/managing_metadata_test.dart) checks archive metadata. [Multiple selection](../test/memory_selection_test.dart) covers stale choices, cancellation and recovery. [Export tests](../test/backup_fidelity_test.dart) decode generated ZIP members and compare portable archives. A mobile share sheet was not exercised.
+- **Simulated MIDI.** [Effect feedback](../test/session_feedback_test.dart) and [wired route](../test/wired_session_test.dart) tests cover all three level and switch pairs, overlapping sweeps, a newer switch event, missing or late replies, drafts and disconnects. A sweep causes at most one deferred settings request after it settles. [Tap tempo](../test/tap_tempo_test.dart) and [comparison markers](../test/workstation_test.dart) have independent tests.
+- **Store.** APP and Simulator recalled all eight bypass combinations with the original native levels on enabled effects. [A simulated wired review](../test/gm40_bank_commands_test.dart) verified the selected slot and protected source. No physical bypassed Store was attempted.
+- **Amp defaults.** [Dialog tests](../test/device_dialogs_test.dart) exercised the review on a simulated wired route. Cancelling a review sent no configuration change. Selecting the routing defaults changed only the channel and Omni fields. No physical reset was attempted.
+- **Physical check.** Initial probes saw the USB adapter but received no reply. After the connection recovered, both CoreMIDI and the app received model, settings and edit-buffer replies. The cause of the earlier silence is unknown.
+
+### Wired native levels
+
+On December 31, 2026, one wired GM40 on firmware 1.16 accepted a [single-parameter write](protocol.md#native-levels) changing only the low bit on each of 11 levels. Bass, Mid, Treble, Gain and Volume went from 127 to 126. Modulation Intensity, Delay Feedback, Delay Level and Reverb went from 0 to 1. Resonance went from 100 to 101 and Presence from 215 to 214. Each change was reversed individually. Every step had an echo, a matching edit-buffer read and unchanged settings.
+
+The production Workstation and transport then sent Bass 127 → 126 → 127 → 126 → 127 through Live, Revert, Redo and a final edit. All four echoes matched, even though each value projects to CC 63. Both runs ended with two exact reads of the original panel and settings. Speaker Off remained active. These tests did not measure audio, write presets or run the full updated Audition sequence. [Audition](../test/wired_audition_test.dart) used a simulated wired peer.
+
+### Wired modulation
+
+On December 31, 2026, three diagnostic runs on a wired Deluxe 40 with firmware 1.16 checked 66 edits of field 12 with modulation intensity at zero and Speaker Off. Rates 6 and 7 survived all four types. From those starting rates, CC12 value 127 produced 254 and 255 respectively. CC26 values 12 and 13 both gave rate 6. Values 12, 15 and 127 gave 6, 7 and 63 in every type. Audio was not checked.
+
+The production Workstation and Live transport then moved through packed values 6, 7 and 199. Revert returned 0 and Redo returned 199. A fresh panel confirmed 199 with every other byte unchanged. All four runs restored and twice confirmed the original panel and settings. They wrote no presets, power settings or global settings.
+
+### Wired Delay Time
+
+On December 31, 2026, one Deluxe 40 on firmware 1.16 answered over wired USB MIDI on macOS. The diagnostic read the current tone and settings after each change. Standalone CC4 inputs `1, 6, 7, 53, 54, 63, 64, 80, 100, 126, 127, 0` returned twice the input. Native command `04`, parameter 4, returned each of `13, 107, 128, 129, 254, 255, 0` exactly.
+
+| Input | Panel code | Calculated ms | Display BPM |
+| --- | ---: | ---: | ---: |
+| CC4 at 53 | 106 | 595 | 101 |
+| Native at 107 | 107 | 600 | 100 |
+| CC4 at 54 | 108 | 605 | 99 |
+| Native at 13 | 13 | 118 | 510 |
+| Native at 255 | 255 | 1360 | 44 |
+
+A separate headless run through Workstation and the production Live permit sent codes `107 → 0 → 107 → 13 → 255 → 0`. The second and third messages used Revert and Redo. Each write had a matching native echo. Panel reads after Redo and the final three edits matched the expected delay and every unrelated byte. Two final panel and configuration reads matched the starting payloads. No preset, power or global settings were written.
+
+[Conversion tests](../test/amp_test.dart) cover all integer BPM inputs from 44 to 1176. [Simulator readback](../test/session_test.dart) covers all 256 codes and confirms the bank stays unchanged. The [editor](../test/editor_test.dart), [APP and simulator](../test/workstation_test.dart), [wired fixture](../test/wired_session_test.dart) and [Web MIDI fixture](../test/browser/web_midi.dart) cover gestures, storage, permission checks and transfer. The full revised Audition sequence used a simulated amp. Audible timing, physical browser operation of this change and other firmware remain unverified.
+
+### Wired effect bypass
+
+On December 31, 2026 a Deluxe 40 running firmware 1.16 responded through the macOS USB MIDI driver. A headless probe used the production Live path at `1753b6d`. Each effect started at native level zero. After explicitly bypassing each effect, sending only its level CC at value 1 produced native 2 and **left bypass set**. The editor gesture at value 2 then sent the level followed by the switch at 127. Each readback showed native 4 and a cleared bypass bit.
+
+| Effect | Level CC | Switch CC | Settings byte 1 after level alone → after editor gesture |
+| --- | --- | --- | --- |
+| Reverb | 29 | 54 | 8 → 0 |
+| Delay | 28 | 53 | 4 → 0 |
+| Modulation | 1 | 52 | 2 → 0 |
+
+All 18 control messages were transient. Each effect returned to its starting value. Two final panel and settings reads matched the starting payloads exactly. No preset, power or global setting was written. The [regression test](../test/wired_session_test.dart) models those readbacks. This checks MIDI control and status, not the audible result or a physical knob turn.
+
+### Desktop and browser checks
+
+Analysis, 836 host tests and 16 headless probe tests passed. Chrome passed 63 tests, skipping one native WMI heartbeat test covered on the host. Four PowerShell-dependent tooling tests were skipped on this Mac.
+
+The [compiled web editor](../tool/test_web_instance.cjs) passed simulated permission and storage checks, desktop resizing and Feedback navigation in an isolated Chrome profile. The script intercepted GitHub navigation before it left the test browser. A two-memory ZIP downloaded successfully. A synthetic 4,108-byte SysEx report imported through the browser file picker and downloaded byte for byte, including reserved fields. A separate synthetic GM36 file exercised both Cancel and Import copy. These tests used local builds and no MIDI ports.
+
+The macOS universal build passed strict signature validation and isolated cold, warm and forced-open document delivery. Opening the same synthetic file three times kept the original memory active and produced three copies with distinct names. All other archive fields matched across the three copies. After a Dart-only change the native Flutter payload and the outer signature both changed and passed verification. The embed phase declares its framework outputs to avoid a stale outer signature on incremental builds. This checks local ad hoc signing only.
+
+Linux ARM64 and emulated x86-64 builds passed dependency checks and isolated Xvfb launches with and without D-Bus. Both retained 12 queued documents across a normal close. ARM64 also passed 91 focused tests for the editor, library, Feedback and simulated auditions. An earlier revision passed 132 focused tests. An incremental ARM64 bundle contained an empty Flutter test manifest and failed the package file check. A [clean build](linux.md#build-and-run-the-deluxe-40-editor) passed the same check. The no-bus harness logged ATK warnings. These tests did not access MIDI hardware.
+
 ## Startup preset address
 
 On December 30, 2026 a wired Deluxe 40 identified itself as firmware 1.16. Two matching panel replies bracketing two matching bank reads reported `7F 7F 01`. No stored record matched all 32 panel bytes. The checks ran in memory without writes or persisted captures.

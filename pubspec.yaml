@@ -3,8 +3,8 @@ description: Independent editor for the GrandMeister Deluxe 40
 publish_to: none
 # For the next beta, edit only beta.N and run python3 -B tool/app_version.py --write.
 # The numeric Flutter suffix mirrors N. See docs/versioning.md.
-version: 1.0.0+2
-openmeister_prerelease: beta.2
+version: 1.0.0+3
+openmeister_prerelease: beta.3
 environment:
   sdk: ^3.14.4
 dependencies:
@@ -12,6 +12,7 @@ dependencies:
     sdk: flutter
   flutter_midi_command: 1.4.0
   file_selector: ^1.1.0
+  archive: ^4.8.3
   path_provider: ^2.1.7
   crypto: ^3.0.8
   http: ^1.7.0
@@ -19,6 +20,7 @@ dependencies:
   cupertino_ui: ^1.1.8
   material_ui: ^1.1.0
   share_plus: ^13.3.1
+  url_launcher: ^6.3.3
   web: ^1.1.2
 dev_dependencies:
   flutter_midi_command_web: 1.4.0

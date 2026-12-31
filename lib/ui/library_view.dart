@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../amp/parameters.dart';
+import '../library/comparison.dart' show formatNativeLevel;
 import '../library/draft.dart';
+import '../library/generated_title.dart';
 
 export '../library/draft.dart' show LibraryEntry, LibrarySource, LibrarySave;
 
@@ -26,7 +28,11 @@ class LibraryView extends StatefulWidget {
   const LibraryView({
     super.key,
     required this.names,
+    this.originalNames,
+    this.emptySlots = const {},
     required this.presets,
+    this.nativeValues,
+    this.delayCodes,
     required this.selected,
     required this.onSelect,
     this.onSave,
@@ -41,12 +47,22 @@ class LibraryView extends StatefulWidget {
     this.sources = const [],
     this.authors = const [],
   }) : assert(names.length == presets.length),
+       assert(originalNames == null || originalNames.length == presets.length),
+       assert(nativeValues == null || nativeValues.length == presets.length),
        assert(onCommit == null || activeIndex != null),
        assert(onSave != null || onCommit != null);
 
   final List<String> names;
+
+  /// Nullable archive titles aligned with the displayed [names].
+  final List<String?>? originalNames;
+  final Set<int> emptySlots;
   final List<String?> authors;
   final List<Map<int, int>> presets;
+
+  /// Original preset fields aligned with [presets] for exact comparisons.
+  final List<Map<int, int>>? nativeValues;
+  final List<int>? delayCodes;
   final List<LibrarySource> sources;
   final int selected;
   final String title;
@@ -89,8 +105,12 @@ class _LibraryViewState extends State<LibraryView> {
     index: widget.activeIndex,
     activePresetNumber: widget.selected,
     names: widget.names,
+    originalNames: widget.originalNames,
+    emptySlots: widget.emptySlots,
     authors: widget.authors,
     presets: widget.presets,
+    nativeValues: widget.nativeValues,
+    delayCodes: widget.delayCodes,
   );
   late final _workspace = DraftWorkspace(_original);
   late final _banks = _snapshotBanks();
@@ -218,7 +238,12 @@ class _LibraryViewState extends State<LibraryView> {
       );
 
   Future<void> _saveAs() async {
-    final name = await _nameMemory('Save As', '${_workspace.active.title} (1)');
+    final name = await _nameMemory(
+      'Save As',
+      availableTitle(_workspace.active.title, [
+        for (final bank in [..._banks, ..._workspace.newBanks]) bank.title,
+      ]),
+    );
     if (name == null || !mounted) return;
     final close = widget.onClose;
     if (await _save(saveAs: name)) close();
@@ -289,13 +314,13 @@ class _LibraryViewState extends State<LibraryView> {
 
   Future<void> _insert(int index, LibraryEntry item) async {
     final last = _draft.entries.last;
-    if (last.source != null) {
+    if (!last.isVacant) {
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
           title: const Text('Shift presets down?'),
           content: Text(
-            'This removes the last preset, “${last.name}”, from the draft.',
+            'This removes the last preset, “${last.label}”, from the draft.',
           ),
           actions: [
             TextButton(
@@ -318,29 +343,36 @@ class _LibraryViewState extends State<LibraryView> {
     final item = _draft.entries[index];
     switch (action) {
       case _Action.rename:
+        final edited = await showDialog<LibraryEntry>(
+          context: context,
+          builder: (_) => _RenameDialog(item),
+        );
+        if (!mounted || edited == null || identical(edited, item)) return;
+        setState(() => _draft.replace(index, edited));
       case _Action.move:
       case _Action.copy:
-        final rename = action == _Action.rename;
         final value = await showDialog<String>(
           context: context,
           builder: (_) => _EntryDialog(
             title: action.label,
-            initial: rename ? item.name : '',
-            slots: rename ? null : _draft.entries.length,
+            initial: '',
+            slots: _draft.entries.length,
           ),
         );
         if (!mounted || value == null) return;
-        setState(() {
-          if (rename) {
-            _draft.replace(index, item.renamed(value));
-          } else if (action == _Action.move) {
-            _draft.move(index, int.parse(value) - 1);
-          } else {
-            _draft.replace(int.parse(value) - 1, item);
-          }
-        });
+        final to = int.parse(value) - 1;
+        if (to == index) return;
+        if (action == _Action.move) {
+          setState(() => _draft.move(index, to));
+        } else {
+          await _copyInto(to, item);
+        }
       case _Action.duplicate:
-        await _insert(index + 1, item);
+        final title = item.storedName;
+        final copy = title == null || title.trim().isEmpty
+            ? item
+            : item.renamed(generatedTitle(title, suffix: ' - Copy'));
+        await _insert(index + 1, copy);
       case _Action.above:
         await _insert(index, const LibraryEntry.empty());
       case _Action.below:
@@ -353,7 +385,7 @@ class _LibraryViewState extends State<LibraryView> {
             : 'This slot will become empty.';
         if (!await _confirm(
               '${action.label} preset ${index + 1}?',
-              '“${item.name}” will leave the draft. $effect',
+              '“${item.label}” will leave the draft. $effect',
               action.label,
             ) ||
             !mounted) {
@@ -378,14 +410,33 @@ class _LibraryViewState extends State<LibraryView> {
     }
   }
 
-  void _drop(int index, _Drag drag) {
-    setState(() {
-      final from = drag.from;
-      if (from == null) {
-        _draft.replace(index, drag.entry);
-      } else {
-        _draft.move(from, index);
+  Future<void> _copyInto(int index, LibraryEntry item) async {
+    final draft = _draft;
+    final old = draft.entries[index];
+    if (!old.isVacant) {
+      final replace = await _confirm(
+        'Replace preset ${index + 1}?',
+        'Replace “${old.label}” with “${item.label}” in this draft?',
+        'Replace',
+      );
+      if (!mounted ||
+          !replace ||
+          draft != _draft ||
+          draft.entries[index] != old) {
+        return;
       }
+    }
+    setState(() {
+      draft.replace(index, item);
+      _picked = null;
+    });
+  }
+
+  Future<void> _drop(int index, _Drag drag) async {
+    final from = drag.from;
+    if (from == null) return _copyInto(index, drag.entry);
+    setState(() {
+      _draft.move(from, index);
       _picked = null;
     });
   }
@@ -827,6 +878,83 @@ class _PresetRow extends StatelessWidget {
   }
 }
 
+/// Keep the title and the credit independent. In particular, an empty title
+/// field may represent either a nil archive reference or a stored blank.
+class _RenameDialog extends StatefulWidget {
+  const _RenameDialog(this.entry);
+  final LibraryEntry entry;
+
+  @override
+  State<_RenameDialog> createState() => _RenameDialogState();
+}
+
+class _RenameDialogState extends State<_RenameDialog> {
+  final _form = GlobalKey<FormState>();
+  late final _initialName = widget.entry.storedName ?? '';
+  late final _initialAuthor = widget.entry.author ?? '';
+  late String _name = _initialName;
+  late String _author = _initialAuthor;
+
+  String? _validate(String? text) =>
+      (text?.length ?? 0) > 1024 ? 'Use at most 1,024 UTF-16 units' : null;
+
+  void _submit() {
+    if (!_form.currentState!.validate()) return;
+    Navigator.pop(
+      context,
+      widget.entry.renamed(
+        _name == _initialName ? null : _name.trim(),
+        author: _author == _initialAuthor ? null : _author.trim(),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Rename'),
+    scrollable: true,
+    content: Form(
+      key: _form,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextFormField(
+            initialValue: _initialName,
+            autofocus: true,
+            textInputAction: TextInputAction.next,
+            decoration: InputDecoration(
+              labelText: 'Preset name',
+              hintText: _initialName.isEmpty ? widget.entry.name : null,
+            ),
+            onChanged: (text) => _name = text,
+            validator: (text) {
+              if (_initialName.trim().isNotEmpty &&
+                  (text ?? '').trim().isEmpty) {
+                return 'Enter a name';
+              }
+              return _validate(text);
+            },
+          ),
+          TextFormField(
+            initialValue: _initialAuthor,
+            decoration: const InputDecoration(labelText: 'Author'),
+            onChanged: (text) => _author = text,
+            onFieldSubmitted: (_) => _submit(),
+            validator: _validate,
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      TextButton(onPressed: _submit, child: const Text('Apply')),
+    ],
+  );
+}
+
 class _EntryDialog extends StatefulWidget {
   const _EntryDialog({
     required this.title,
@@ -861,17 +989,15 @@ class _EntryDialogState extends State<_EntryDialog> {
         key: _form,
         child: TextFormField(
           initialValue: widget.initial,
-          maxLength: widget.memory ? 80 : null,
+          maxLength: widget.memory
+              ? widget.initial.characters.length.clamp(80, 1024)
+              : null,
           autofocus: true,
           keyboardType: slots == null
               ? TextInputType.text
               : TextInputType.number,
           decoration: InputDecoration(
-            labelText: widget.memory
-                ? 'Memory name'
-                : slots == null
-                ? 'Preset name'
-                : 'Destination (1–$slots)',
+            labelText: slots == null ? 'Memory name' : 'Destination (1–$slots)',
           ),
           onChanged: (text) => _value = text,
           onFieldSubmitted: (_) => _submit(),
@@ -896,8 +1022,8 @@ class _EntryDialogState extends State<_EntryDialog> {
   }
 }
 
-/// Shows both physical units (where known) and raw seven-bit data. Several
-/// CC values can map to the same displayed channel or switch position.
+/// Compare in native units only when both snapshots have them. The CC
+/// projection already splits modulation into type and all 64 rate steps.
 class _Comparison extends StatelessWidget {
   const _Comparison({
     required this.left,
@@ -908,7 +1034,27 @@ class _Comparison extends StatelessWidget {
   final LibraryEntry left;
   final LibraryEntry right;
 
-  String _display(int cc, int? raw) {
+  bool get _nativeDelay => left.delayCode != null && right.delayCode != null;
+
+  bool _nativeLevel(int cc) =>
+      nativeLevelFields.contains(cc) &&
+      left.nativeValues?[cc] != null &&
+      right.nativeValues?[cc] != null;
+
+  bool _different(int cc) {
+    if (cc == 4 && _nativeDelay) return left.delayCode != right.delayCode;
+    if (_nativeLevel(cc)) {
+      return left.nativeValues![cc] != right.nativeValues![cc];
+    }
+    return left.values[cc] != right.values[cc];
+  }
+
+  String _display(int cc, LibraryEntry entry) {
+    if (cc == 4 && _nativeDelay) {
+      return '${delayMsForCode(entry.delayCode!).round()} ms';
+    }
+    if (_nativeLevel(cc)) return formatNativeLevel(entry.nativeValues![cc]!);
+    final raw = entry.values[cc];
     if (raw == null) return '—';
     final formatted = definitions[cc]?.display(raw);
     return formatted == null || formatted == '$raw'
@@ -921,7 +1067,7 @@ class _Comparison extends StatelessWidget {
     final changed = {
       ...left.values.keys,
       ...right.values.keys,
-    }.where((cc) => left.values[cc] != right.values[cc]).toList()..sort();
+    }.where(_different).toList()..sort();
     return AlertDialog(
       title: const Text('Compare'),
       scrollable: true,
@@ -931,12 +1077,12 @@ class _Comparison extends StatelessWidget {
           Text('${left.name} → ${right.name}'),
           const Divider(),
           if (changed.isEmpty)
-            const Text('No differences at MIDI CC resolution'),
+            const Text('No differences in compared controls'),
           for (final cc in changed)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 4),
               child: Text(
-                '${definitions[cc]?.label ?? "CC $cc"}   ${_display(cc, left.values[cc])} → ${_display(cc, right.values[cc])}',
+                '${definitions[cc]?.label ?? "CC $cc"}   ${_display(cc, left)} → ${_display(cc, right)}',
               ),
             ),
         ],

@@ -14,7 +14,7 @@ extension _PanelRecovery on AmpSession {
     _values[20] = defaultValues[20]!;
     _forgetPerformance();
     _forgetEffects();
-    for (final cc in AmpSession._effectSwitch.values) {
+    for (final cc in effectLevelSwitch.values) {
       _switches[cc] = (_values[cc]!, EffectIndicatorSource.draft);
     }
   }

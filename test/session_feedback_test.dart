@@ -14,7 +14,7 @@ void main() {
 
   setUp(() async {
     peer = SimulatedAmp();
-    amp = AmpSession(canReadReverbStatus: () => true);
+    amp = AmpSession(canReadEffectStatus: () => true);
     reads = [];
     holdSettings = false;
     amp.connect((message) async {
@@ -215,6 +215,80 @@ void main() {
       },
     );
   }
+
+  testWidgets('overlapping effect sweeps share a read and cancel per switch', (
+    tester,
+  ) async {
+    for (final (level, toggle) in [(1, 52), (28, 53), (29, 54)]) {
+      amp.receive([0xb0, toggle, 0]);
+      // Native 1 projects to CC 0 but is still above the physical minimum.
+      amp.receive(GmSysex.reportParameter(level, 1));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    amp.receive([0xb0, 53, 0]);
+    await tester.pump(const Duration(milliseconds: 149));
+    expect(reads, isEmpty);
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(reads, [GmSysex.requestConfig()]);
+    expect(amp.values[52], 127);
+    expect(amp.values[53], 0);
+    expect(amp.values[54], 127);
+    expect(amp.effectIndicatorSource(53), EffectIndicatorSource.switchInput);
+  });
+
+  testWidgets('a newer sweep defers only its own in-flight correction', (
+    tester,
+  ) async {
+    holdSettings = true;
+    for (final (level, toggle) in [(1, 52), (28, 53)]) {
+      amp.receive([0xb0, toggle, 0]);
+      amp.receive(GmSysex.reportParameter(level, 71));
+    }
+    await tester.pump(const Duration(milliseconds: 260));
+    expect(reads, [GmSysex.requestConfig()]);
+    amp.receive(GmSysex.reportParameter(1, 90));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(reads, hasLength(1));
+    amp.receive(GmSysex.reportConfig([0, 0, 0, 0]));
+    expect(amp.values[52], 0);
+    expect(amp.values[53], 127);
+    holdSettings = false;
+    await tester.pump();
+    expect(reads, [GmSysex.requestConfig(), GmSysex.requestConfig()]);
+    expect(amp.values[52], 127);
+  });
+
+  testWidgets('ordinary level CCs never trigger bypass correction', (
+    tester,
+  ) async {
+    for (final (level, toggle) in [(1, 52), (28, 53), (29, 54)]) {
+      amp.receive([0xb0, toggle, 0]);
+      amp.receive([0xb0, level, 69]);
+    }
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(reads, isEmpty);
+    for (final cc in [52, 53, 54]) {
+      expect(amp.values[cc], 0);
+      expect(amp.effectIndicatorSource(cc), EffectIndicatorSource.switchInput);
+    }
+  });
+
+  testWidgets('STORE and local Monitor drafts protect all effect switches', (
+    tester,
+  ) async {
+    amp.receive([0xb0, 52, 0]);
+    amp.receive(GmSysex.reportParameter(1, 72));
+    amp.receive([0xb0, 80, 127]);
+    amp.receive([0xb0, 80, 0]);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(reads, isEmpty);
+    amp.edit(53, 0);
+    amp.receive(GmSysex.reportParameter(28, 65));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(amp.values[53], 0);
+    expect(amp.hasLocalDraft, isTrue);
+    expect(reads, isEmpty);
+  });
 
   for (final duringPoll in [true, false]) {
     testWidgets('Reverb sweep waits for pending settings, poll=$duringPoll', (

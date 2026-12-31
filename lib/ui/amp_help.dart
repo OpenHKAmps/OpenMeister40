@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'feedback_button.dart';
+
 /// Workflow descriptions vary with available host features.
 class AmpHelpCopy {
   const AmpHelpCopy({
@@ -76,13 +78,16 @@ class AmpHelp extends StatelessWidget {
               ),
       ),
     );
+    final actionStyle = OutlinedButton.styleFrom(
+      backgroundColor: Colors.black87,
+      foregroundColor: const Color(0xff66c6ff),
+      side: const BorderSide(color: _border),
+      shape: const RoundedRectangleBorder(),
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+    );
+    final feedback = FeedbackButton(style: actionStyle);
     final docs = OutlinedButton(
-      style: OutlinedButton.styleFrom(
-        backgroundColor: Colors.black87,
-        foregroundColor: const Color(0xff66c6ff),
-        side: const BorderSide(color: _border),
-        shape: const RoundedRectangleBorder(),
-      ),
+      style: actionStyle,
       onPressed: onGuide,
       child: const FittedBox(
         fit: BoxFit.scaleDown,
@@ -96,6 +101,7 @@ class AmpHelp extends StatelessWidget {
           padding: const EdgeInsets.all(10),
           children: [
             docs,
+            feedback,
             for (var i = 0; i < tips.length; i++)
               Padding(padding: const EdgeInsets.only(top: 8), child: tip(i)),
           ],
@@ -134,6 +140,7 @@ class AmpHelp extends StatelessWidget {
             ),
           ),
         Positioned(left: 211, top: 269, width: 239, height: 38, child: docs),
+        Positioned(left: 70, top: 269, width: 131, height: 38, child: feedback),
       ],
     );
   }

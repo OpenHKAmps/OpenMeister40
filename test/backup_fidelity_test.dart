@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:archive/archive.dart' show ZipDecoder;
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openmeister40/protocol/sysex.dart';
 import 'package:openmeister40/storage/catalog.dart';
@@ -20,6 +22,110 @@ Uint8List _bank() => GmSysex.reportBank([
 ]);
 
 void main() {
+  test(
+    'selection keeps single exports unchanged and rejects an empty list',
+    () {
+      final bank = Memory(emptyLibrary('Solo'));
+      expect(() => encodeMemorySelection([]), throwsArgumentError);
+      final one = encodeMemoryBundle([bank]);
+      expect(one.name, 'Solo.gm40memory');
+      expect(one.data, encodeMemoryDocument(bank).data);
+      expect(memoryExportFile(one).mimeType, 'application/gm40remote');
+    },
+  );
+
+  test(
+    'multi-export preserves order and produces only portable libraries',
+    () async {
+      final input = [
+        Memory(emptyLibrary('Twin')),
+        fromDump(
+          _bank(),
+          'Twin',
+          capture: BankCapture('Simulator', DateTime.utc(2026)),
+        ),
+        Memory(emptyLibrary('../set/file')),
+        Memory(emptyLibrary('..\\set/file')),
+        Memory(emptyLibrary('音楽🎸' * 120).copyWith(readOnly: true)),
+      ];
+      final selection = encodeMemorySelection(input);
+      final output = await compute(encodeMemoryBundle, input);
+      expect(memoryExportFile(output).mimeType, 'application/zip');
+      final files = ZipDecoder().decodeBytes(output.data, verify: true);
+      expect(files.length, input.length);
+      expect(files.map((e) => e.name), selection.map((e) => e.name));
+      expect(
+        files.map((file) => file.name.toLowerCase()).toSet(),
+        hasLength(input.length),
+      );
+      for (final (i, file) in files.indexed) {
+        expect(file.name, startsWith('0${i + 1} - '));
+        expect(file.name, endsWith('.gm40memory'));
+        expect(file.name, isNot(contains(RegExp(r'[/\\]'))));
+        expect(utf8.encode(file.name).length, lessThanOrEqualTo(255));
+        expect(file.content, input[i].library.encode());
+        final copy = decodeMemoryDocument(file.content, file.name);
+        expect(copy.library.name, input[i].library.name);
+        expect(copy.library.readOnly, input[i].library.readOnly);
+        expect(copy.dump, isNull);
+        expect(copy.capture, isNull);
+      }
+      expect(input[1].dump, _bank());
+    },
+  );
+
+  test(
+    'long export names protect extensions, copy tags and archive metadata',
+    () {
+      final prefix = '🎸' * 450;
+      final title = '$prefix • 2026-12-27T10:11:12.345678';
+      final original = fromDump(_bank(), title);
+      final archive = encodeMemoryDocument(original);
+      expect(
+        decodeMemoryDocument(archive.data, archive.name).library.name,
+        title,
+      );
+      for (final document in [
+        archive,
+        encodeMemoryDocument(original, raw: true),
+        encodeMemoryDocument(original, textBank: true),
+        encodeMemoryDocument(original, singleSlot: 2),
+      ]) {
+        expect(utf8.encode(document.name).length, lessThanOrEqualTo(255));
+        expect(document.name, contains(' • 2026-12-27T10_11_12.345678.'));
+        expect(document.name, isNot(contains('�')));
+      }
+      final first = encodeMemoryDocument(fromDump(_bank(), '$prefix A (1)'));
+      final second = encodeMemoryDocument(fromDump(_bank(), '$prefix B (1)'));
+      expect(first.name, endsWith(' (1).gm40memory'));
+      expect(first.name, isNot(second.name));
+      expect(
+        encodeMemoryDocument(fromDump(_bank(), 'NUL')).name,
+        '_NUL.gm40memory',
+      );
+      expect(
+        encodeMemoryDocument(fromDump(_bank(), ' ')).name,
+        'Memory.gm40memory',
+      );
+    },
+  );
+
+  test('only the GM40 archive uses the official share type', () async {
+    final memory = fromDump(_bank(), 'Encore.gm40memory');
+    final archive = memoryExportFile(encodeMemoryDocument(memory));
+    expect(archive.mimeType, 'application/gm40remote');
+    expect(await archive.readAsBytes(), memory.library.encode());
+    for (final document in [
+      encodeMemoryDocument(memory, raw: true),
+      encodeMemoryDocument(memory, textBank: true),
+      encodeMemoryDocument(memory, singleSlot: 127),
+    ]) {
+      final file = memoryExportFile(document);
+      expect(file.mimeType, 'application/octet-stream');
+      expect(await file.readAsBytes(), document.data);
+    }
+  });
+
   test('backup owns immutable bytes before and after serialization', () {
     final bytes = _bank();
     final source = decodeMemoryDocument(bytes, 'Capture.SYX');

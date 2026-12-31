@@ -16,6 +16,8 @@ flutter build linux --release --no-pub
 flutter test --no-pub
 ```
 
+Build in a clean tree before testing. Flutter 3.50.4 can copy an empty `lib/native_assets.json` from a previous test run into the bundle. If the package check flags that file, run `flutter clean` and repeat the dependency and build steps above.
+
 Keep the entire release bundle together. Replace `arm64` with `x64` for a native x64 build.
 
 ```sh

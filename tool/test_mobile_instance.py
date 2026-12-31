@@ -9,11 +9,12 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parents[1]
 ANDROID = "{http://schemas.android.com/apk/res/android}"
 MIME_TYPES = {
+    "application/gm40remote",
     "application/x-gm40memory",
     "application/octet-stream",
     "audio/x-syx",
 }
-DOCUMENT_TYPE = 'org.openhkamp.openmeister40.gm40memory'
+DOCUMENT_TYPE = 'com.de.synergetik.GM40Remote.gm40memory'
 
 
 class MobileInstanceTest(unittest.TestCase):
@@ -45,6 +46,13 @@ class MobileInstanceTest(unittest.TestCase):
             for name in doc.get("LSItemContentTypes", [])
         ]
         self.assertEqual(types, [DOCUMENT_TYPE])
+        (imported,) = info["UTImportedTypeDeclarations"]
+        self.assertEqual(imported["UTTypeIdentifier"], DOCUMENT_TYPE)
+        self.assertEqual(imported["UTTypeTagSpecification"], {
+            "public.filename-extension": ["gm40memory"],
+            "public.mime-type": "application/gm40remote",
+        })
+        self.assertFalse(info["LSSupportsOpeningDocumentsInPlace"])
 
 
 if __name__ == "__main__":

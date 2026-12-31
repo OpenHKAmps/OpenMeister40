@@ -10,6 +10,14 @@ import check_product as product
 
 
 class ProductTest(unittest.TestCase):
+    def test_missing_framework_outputs_break_incremental_signing(self):
+        project = product.ROOT / "macos/Runner.xcodeproj/project.pbxproj"
+        settings = project.read_text(encoding="utf-8")
+        for name in ("App", "FlutterMacOS"):
+            path = f"$(TARGET_BUILD_DIR)/$(FRAMEWORKS_FOLDER_PATH)/{name}.framework"
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "embed output"):
+                product.check_embed_outputs(settings.replace(path, ""))
+
     def test_checked_in_product(self):
         product.check()
 

@@ -16,8 +16,8 @@ final class IncomingMemories {
           document.bytes,
           document.name ?? 'Incoming backup',
         );
-        await catalog.add(memory, activate: false);
-        return 'Imported “${memory.library.name}” into Library.';
+        final saved = await catalog.addImported(memory, activate: false);
+        return 'Imported “${saved.library.name}” into Library.';
       },
     );
   }

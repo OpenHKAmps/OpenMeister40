@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../amp/parameters.dart';
 import '../app_version.dart';
+import '../library/amp_labels.dart';
+import '../library/catalogue.dart' show communityFactoryHash;
 import '../protocol/transfer.dart';
 import '../session/amp_session.dart';
 import '../library/codec.dart';
@@ -15,10 +17,12 @@ import '../storage/incoming.dart';
 import '../library/comparison.dart';
 import 'bank_comparison.dart';
 import 'amp_editor.dart';
+import 'amp_defaults.dart';
 import 'connection.dart';
 import 'connection_bar.dart';
 import 'pedal_panel.dart';
 import 'guide.dart';
+import 'import_memory.dart';
 import 'library_view.dart';
 import 'memories.dart';
 import 'midi_access.dart';
@@ -37,17 +41,49 @@ class Remote extends StatefulWidget {
 }
 
 List<String> _names(Gm40Library library) => [
-  for (final p in library.presets) p.name ?? 'Unnamed preset',
+  for (final p in library.presets) p.displayName,
 ];
 
 class _RemoteState extends State<Remote> {
   final _incoming = IncomingMemories();
+  AmpLabels? _labels;
+  Map<int, Map<int, int>>? _namedBank;
+  List<AmpLabel> _slotLabels = const [];
+
+  void _catalogChanged() {
+    setState(() {
+      _labels = null;
+      _namedBank = null;
+    });
+  }
+
+  /// Bank snapshots are immutable. Neither an incoming knob event nor
+  /// dragging a dial should rescan the user's libraries.
+  List<AmpLabel> _ampTitles() {
+    final bank = studio.amp.rawBank;
+    final catalog = studio.catalog;
+    final labels = _labels ??= AmpLabels(
+      active: catalog.library,
+      references: catalog.references,
+      factoryReference: catalog.referenceLibrary(communityFactoryHash),
+    );
+    if (!identical(_namedBank, bank)) {
+      _slotLabels = List.generate(128, (i) => labels.forSlot(i, bank[i]));
+      _namedBank = bank;
+    }
+    final prior = studio.comparing ? studio.previous : null;
+    if (prior == null) return _slotLabels;
+    return List.of(_slotLabels)
+      ..[studio.slot] = labels.forSlot(studio.slot, prior.toSysex());
+  }
+
   bool _auditionPending = false;
   bool _outputPending = false;
   Workstation get studio => widget.studio;
   @override
   void initState() {
     super.initState();
+    studio.catalog.addListener(_catalogChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _incoming.start(studio.catalog, _notice);
       if (mounted && studio.catalog.warnings.isNotEmpty) {
@@ -58,6 +94,7 @@ class _RemoteState extends State<Remote> {
 
   @override
   void dispose() {
+    studio.catalog.removeListener(_catalogChanged);
     _incoming.dispose();
     studio.dispose();
     super.dispose();
@@ -148,8 +185,11 @@ class _RemoteState extends State<Remote> {
             ),
             title: lib.name,
             names: _names(lib),
-            authors: [for (final p in lib.presets) p.author ?? ""],
+            originalNames: [for (final p in lib.presets) p.name],
+            emptySlots: lib.emptySlots,
+            authors: [for (final p in lib.presets) p.author],
             presets: [for (final p in lib.presets) p.values],
+            nativeValues: [for (final p in lib.presets) p.toSysex()],
             selected: studio.app.slot,
             sources: [
               for (final (index, m) in originalRows.indexed)
@@ -160,8 +200,13 @@ class _RemoteState extends State<Remote> {
                     index: index,
                     title: m.library.name,
                     names: _names(m.library),
+                    originalNames: [for (final p in m.library.presets) p.name],
+                    emptySlots: m.library.emptySlots,
                     authors: [for (final p in m.library.presets) p.author],
                     presets: [for (final p in m.library.presets) p.values],
+                    nativeValues: [
+                      for (final p in m.library.presets) p.toSysex(),
+                    ],
                   ),
             ],
             onSelect: (slot) {
@@ -178,13 +223,13 @@ class _RemoteState extends State<Remote> {
       ),
     );
     if (!mounted) return;
-    if (result == 'Export') await exportMemory(context, catalog.current);
-    if (result == 'Choose') await _library();
+    if (result == 'Export') return exportMemory(context, catalog.current);
+    if (result == 'Choose') return _library();
     if (result == 'Import') {
-      final memory = await importMemory();
-      if (memory != null) {
-        await catalog.add(memory);
-        studio.openLibrary();
+      final memory = await chooseMemoryForImport(context);
+      if (mounted && memory != null) {
+        await catalog.addImported(memory);
+        if (mounted) studio.openLibrary();
       }
     }
   }
@@ -758,11 +803,12 @@ class _RemoteState extends State<Remote> {
     if (outcome == 'connect') await _connection();
     if (outcome == 'audition' && mounted) {
       if (amp.simulated) {
-        amp.loadRaw(studio.app.rawValues);
+        amp.auditionSimulated(studio.app, globalEq: studio.globalEq);
       } else {
         final target = studio.midi.verifiedIdentity;
         final route = studio.midi.routeRevision;
         final tone = studio.app.values;
+        final native = studio.app.rawValues;
         final accepted = await showDialog<bool>(
           context: context,
           builder: (dialog) => AlertDialog(
@@ -803,7 +849,11 @@ class _RemoteState extends State<Remote> {
           if (amp.error != null || amp.config?.compact != false) {
             throw StateError('Read full AMP settings before auditioning.');
           }
-          await amp.audition(tone);
+          await amp.audition(
+            tone,
+            delayCode: native[4],
+            nativeLevels: {for (final id in nativeLevelFields) id: native[id]!},
+          );
           if (amp.error != null) throw StateError(amp.error!);
         } finally {
           if (mounted) setState(() => _auditionPending = false);
@@ -1034,6 +1084,7 @@ class _RemoteState extends State<Remote> {
       final lib = studio.catalog.library;
       final amp = studio.amp;
       final hardware = studio.hardware;
+      final titles = hardware ? _ampTitles() : null;
       final cfg = hardware ? amp.config : null;
       final muted = hardware ? amp.reportedMute == true : studio.muted;
       final locked = _auditionPending || amp.auditioning;
@@ -1086,6 +1137,18 @@ class _RemoteState extends State<Remote> {
                       delayMs: studio.delayMs,
                       delayRaw8: studio.rawValues[4],
                       rawValues: studio.rawValues,
+                      onNativeLevel: buffer.canEditNativeLevels
+                          ? (field, code) {
+                              if (_auditionPending || amp.auditioning) return;
+                              studio.editNativeLevel(field, code);
+                            }
+                          : null,
+                      onDelayTime: buffer.canEditNativeDelay
+                          ? (code) {
+                              if (_auditionPending || amp.auditioning) return;
+                              studio.editDelayTime(code);
+                            }
+                          : null,
                       onReviewPower: hardware && !amp.simulated
                           ? () => _guard(() => _reviewOutput())
                           : null,
@@ -1104,8 +1167,12 @@ class _RemoteState extends State<Remote> {
                           ? amp.panelSlotHint
                           : null,
                       awaitingPanel: awaitingPanel,
-                      names: _names(lib),
-                      authors: [for (final p in lib.presets) p.author ?? ""],
+                      names: titles == null
+                          ? _names(lib)
+                          : [for (final label in titles) label.name],
+                      authors: titles == null
+                          ? [for (final p in lib.presets) p.author ?? '']
+                          : [for (final label in titles) label.credit],
                       onSelect: (n) => _guard(() async {
                         if (_auditionPending || amp.auditioning) return;
                         if (studio.storing) {
@@ -1134,15 +1201,16 @@ class _RemoteState extends State<Remote> {
                       hardware: hardware,
                       onAction: (a) =>
                           _guard(() => _action(a, displayedMute: muted)),
-                      onRename: (s) => _guard(() => studio.rename(name: s)),
-                      author: studio.preset.author ?? '',
-                      onAuthor: (s) => _guard(() => studio.rename(author: s)),
-                      globalEq:
-                          cfg?.globalEq ??
-                          ((!hardware || amp.simulated) && studio.globalEq),
-                      globalSoak:
-                          cfg?.globalSoak ??
-                          ((!hardware || amp.simulated) && studio.globalSoak),
+                      editableName: hardware ? null : studio.preset.name ?? '',
+                      onRename: hardware || studio.catalog.locked
+                          ? null
+                          : (s) => _guard(() => studio.rename(name: s)),
+                      author: hardware ? '' : studio.preset.author ?? '',
+                      onAuthor: hardware || studio.catalog.locked
+                          ? null
+                          : (s) => _guard(() => studio.rename(author: s)),
+                      globalEq: studio.usesGlobalEq,
+                      globalSoak: studio.usesGlobalSoak,
                       muted: muted,
                       comparing: studio.comparing,
                       storing: studio.storing,

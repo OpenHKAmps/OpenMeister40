@@ -6,6 +6,7 @@ The [Dart codec](../lib/protocol/sysex.dart) handles model-specific SysEx and a 
 
 | Source and exact revision | Evidence | License review |
 | --- | --- | --- |
+| [GM40Remote 1.1.1, build 25022702](research.md#installed-app-inspection) | Static inspection of message construction, reply handling and archive metadata | Proprietary. No code, assets or binaries included. |
 | [fredzo/Hughes-KettnerRemote](https://github.com/fredzo/Hughes-KettnerRemote/tree/e3cc8535f6580f92db546e56bc423d550449660d) | Ctrlr Lua files generateMidi, onMidiMessage and initPanel show request vectors, packed records, config and ACK workflow. Only the GM40 branches apply. | No project-wide license found. Use for protocol observations only. |
 | [altern67/GM40Remote](https://github.com/altern67/GM40Remote/tree/e6bac8c487598be319e3f8f6e140e5caa0788aa3) | PROTOCOL.md and gm40midicontroller.cpp agree on primary frame layouts. Config and ACK differ from fredzo. | GPL v3 license file. No code incorporated. |
 | [markovcd/HughAndKettle](https://github.com/markovcd/HughAndKettle/tree/300fe04267a3da2146e0241004d6a82a0c2841a8) | The [upstream WMI-1 report](https://github.com/markovcd/HughAndKettle/blob/300fe04267a3da2146e0241004d6a82a0c2841a8/docs/wmi-1.md) describes firmware 1.16 hardware observations. The ValueBlockTest and ControlReportTest files supply published data vectors for independent decoding here. | MIT. [Notice for the capture data](capture-notice.txt). No implementation reused. |
@@ -45,6 +46,29 @@ The possible short ACK exception appears below.
 | 50 | Either | 14 or 16 | Conflicting configuration layouts below |
 
 Only 00, 01 and 10 request shapes pass `GmSysex.isReadRequest`. The decoder also accepts frames used only by simulators, diagnostics or third-party editors. A decoded message does not authorize transmission. In particular, the [wired policy](../lib/midi/guarded_write.dart) does not expose arbitrary command 04 parameter writes or 40 edit-buffer writes.
+
+### Native levels
+
+The [Live permit](../lib/midi/live_permit.dart) constructs command `0x04` with payload `field (code >> 7) (code & 127)` for codes 0–255. The [level fields](../lib/amp/parameters.dart) are 1, 21–25, 27–29, 56 and 57 (decimal). Each must also be in the active grant for the identified wired GM40 and selected APP channel. SysEx carries no MIDI channel. The transport rechecks the grant before handoff.
+
+[Wired checks](verification.md#wired-native-levels) on one firmware 1.16 unit confirmed a one-step change and return for each field by echo, panel and settings checks. The production Live path also exercised Bass (21) through 127 → 126 → 127 → 126 → 127 with Revert and Redo. Two final reads confirmed restoration. These checks did not measure audio.
+
+### Native Delay Time
+
+The [Live permit](../lib/midi/live_permit.dart) accepts a delay code from 0 to 255 on an identified wired GM40 with control 4 enabled. It constructs command `04` with payload `04 (code >> 7) (code & 127)`. The second `04` selects Delay Time. Only the dedicated method can issue this native edit. The ordinary Live sender accepts CCs only. Pending native edits use the same queue and revocation checks as CCs.
+
+[Wired readback](verification.md#wired-delay-time) confirmed odd codes that a standalone CC4 skipped. Incoming CC4 sets the high seven bits and clears the low bit. A paired CC36 can supply that bit. The editor does not generate CC36.
+
+### Modulation type and rate
+
+Field 12 packs the type in bits 7–6 and rate in bits 5–0. The installed GM40Remote encoder and decoder and [wired measurements](verification.md#wired-modulation) agree on that split. For a previous byte `p` and controller value `v`, these rules match the sampled firmware 1.16 replies.
+
+| Input | Resulting field 12 |
+| --- | --- |
+| CC12 | `(v << 1) + (p & 1)` |
+| CC26 | `(p & 192) + (v >> 1)` |
+
+The dial, step keys and Revert use the same 64 positions. For rate `r`, the editor displays `round(100 × r / 63)` percent and sends `round(127 × r / 63)` on CC26. A type-only edit or undo carries the current upper five rate bits in CC12. When both change, Revert sends CC12 before CC26. A full parameter report overrides the projection.
 
 ### Identity and route qualification
 
@@ -106,6 +130,15 @@ gain, EQ, volume, presence, resonance and boost, with effects shared.
 The notes also report delay CC4 plus CC36 with its upper bit carrying a
 fine step from the footswitch, and no response to some unchanged settings.
 An absent echo alone cannot establish a failed command.
+
+## Official app and wire behavior
+
+[GM40Remote 1.1.1](research.md#installed-app-inspection) queues identity, settings and the edit buffer in `GM40Access.sendInitialRequests`. The app’s 50 ms queue timer is not an amplifier response deadline. The firmware path expects identity member `09 00`. The ordinary manufacturer-specific reply uses endpoint `0A`.
+
+- The official parameter builder uses SysEx `04`. Its internal Store command uses parameter 16 and MIDI Learn uses parameter 80. These are separate from the [reported incoming CC numbers](parameters.md). Keep the Store safety check and never emit either internal command to discover behavior.
+- The official preset transfer uses an addressed `40` record and advances on `4F` status `7F`. The app’s factory-bank path is separate from a normal user-bank read. OpenMeister does not request factory data.
+- The official single-parameter sender has an additional footswitch path for sound channel, modulation, delay and boost. During preset transfer, separate ignore flags can suppress modulation, delay and reverb switch feedback. The shared reset timer is 500 ms. This is a property of the app, not a device timing requirement. No FSM-432 trace has confirmed the routing. OpenMeister does not copy that traffic or discard incoming controls based only on a timer.
+- The official app treats a preset level, a knob gesture and a bypass flag differently. OpenMeister uses the [editor rules](research.md#editor-behavior-from-this-build) for gestures. An incoming level report is never a request to transmit a bypass command.
 
 ## Configuration candidates
 

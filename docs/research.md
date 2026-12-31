@@ -20,7 +20,56 @@ The release notes in A place drag and drop in 1.0.1 (May 2017), full names when 
 
 ## Evidence handling
 
-The December 26, 2026 study used public listings, historical screenshots, manuals and video. No official app bundle or live app traffic was available. The [backlog](backlog.md) covers outstanding comparisons. Keep original files, source URLs, versions and SHA-256 manifests private. Preserve each dated source separately when content changes.
+The December 26, 2026 study used public listings, historical screenshots, manuals and video. That study had no official app bundle or live app traffic. The separate installed-app inspection below adds static evidence. The [backlog](backlog.md) covers outstanding comparisons. Keep original files, source URLs, versions and SHA-256 manifests private. Preserve each dated source separately when content changes.
+
+## Installed app inspection
+
+The inspected Mac installation of the iPad app was **GM40Remote 1.1.1 (25022702)**, App Store ID `1151127192`, bundle `com.de.synergetik.GM40Remote`. Use an authorized local installation if available. Neither the app nor private records are needed to build or test this project.
+
+1. In REA, call `open_binary` with the inner bundle path `/Applications/GM40Remote.app/Wrapper/GM40Remote.app`. Check `inspect_macho` and run `inspect_plist` on its `Info.plist`. Match the identifier, version, build and executable hash before applying earlier findings.
+2. Use `decode_interface_builder` for screen connections and `get_objc_classes` to locate handlers. Use `batch_decompile` only on readable functions. Cross-check method names and selector stubs against `otool -ov "/Applications/GM40Remote.app/Wrapper/GM40Remote.app/GM40Remote"`. Leave inaccessible code unknown. Never bypass protections.
+3. Finish with `close_binary`. The private records are `.research/gm40-official/25022702-rea.json` and `25022702-SHA256SUMS` in that same folder. The research root may be in the workspace parent. Keep new builds separate. Publish only independent descriptions and synthetic tests, never binaries, decompiler output or proprietary assets.
+
+**Static findings for this build.** The settings controller leaves Global Power Soak visible without a firmware threshold. Trace `GlobalSettingsMenuTVC.hideGlobalPowerSoakCell` for the visibility decision, `GM40Access.sendInitialRequests` for startup requests and `GM40Memory.encodeWithCoder:` for the lowercase `readonly` archive key. These findings describe app code. They cannot establish actual MIDI traffic, amplifier support or successful file exchange.
+
+To check this build locally, run `shasum -a 256 -c 25022702-SHA256SUMS` from the private manifest directory. If a file changed, identify the new build before reusing the notes. Record each finding with its method, evidence type, regression test and remaining device check.
+
+The import handler `GM40LibraryContainer.importURL:` at `0x10002253c` accepts both GM40Memory and GM36Memory. In this build, `otool -ov` shows GM36Memory and GM36Preset inheriting GM40Memory and GM40Preset with no instance methods of their own. The import handler appends a date on name collisions. OpenMeister [reviews the model change](libraries.md#grandmeister-36-import) and uses numbered copies. These are static findings. An official import and re-export remain unverified.
+
+### Editor behavior from this build
+
+| Method in `RemoteViewController` | Finding and implementation |
+| --- | --- |
+| `presetBankIUpDownButtonAction:` | Bank changes update the temporary preset, preserving the letter. Preset changes select it outside MIDI Learn. `setBankNumber:` and `setTempPresetNumber:` wrap at 32 banks and 128 slots. |
+| `updateFootSwitchDisplays` | A pending letter blinks. `footSwitchAction:` combines the temporary bank with the chosen letter. The upper displays read the visible preset. |
+| `updateCompareIndication` | Compare disables dial, selector, effect, tap and speaker controls while preserving their indications. OpenMeister does not reproduce the separate transfer and restore calls in `buttonAction:`. |
+| `tapTempoButtonAction:` | Average up to four intervals. A pause of at least two seconds resets the series. A deviation greater than 25% from the mean starts a new series using the latest interval. Clamp to 51–1360 ms. [Tests](../test/tap_tempo_test.dart) cover the boundaries. OpenMeister retains the fraction until choosing a [native time code](#delay-time-and-tempo). |
+| `checkPresetDifference` | Exclude global Resonance, Presence and Power Soak from the preset change marker when their modes apply. OpenMeister still compares stored banks byte for byte. |
+| `knobAction:` | Moving Modulation Intensity, Delay Level or Reverb sets the matching switch on in the app. Rate, type, time and feedback do not do this. OpenMeister follows that behavior above zero and keeps its existing minimum-level bypass convention. The official setter alone cannot establish the audible result or the switch state returned by the amp at zero. |
+
+`GM40Access.storeEditPreset` at `0x10002d644` sets the level of each bypassed effect to zero before choosing the destination memory. This applies to Modulation Intensity, Delay Level and Reverb. The editor applies this rule to an explicit Store of an edited tone. Raw bank restores and copies of the stored side of Compare keep their original records.
+
+`GlobalSettingsMenuTVC.defaultButtonAction:` at `0x10000d9c0` selects Omni on, MIDI index 0 (displayed as channel 1), global power amp EQ off and Global Power Soak off. The handler then requests settings (`10`). A separate `parameterUpdate:` path can send configuration. Static inspection cannot establish the order of messages on a connected rig. Verify with `otool -tvV` and the selector references in `__TEXT __objc_stubs` on the same build.
+
+**Dial reset.** `RemoteViewController.allKnobs` at `0x100015a98` lists 13 dials. `setupUserInterface` at `0x100016664` enables reset to zero on these controls. `SynRotaryKnob.endTrackingWithTouch:withEvent:` at `0x100008764` enables the reset check in `handleTouch:` at `0x100008590` for a tap count of two or more. `setValue:animated:` at `0x100008378` clamps to the minimum, 51 ms on Delay Time. The keyboard Home equivalent is an OpenMeister addition.
+
+**Preset labels.** `RemoteViewController.textFieldDidEndEditing:` at `0x10001db60` sets the author or name. `GM40Access.applyPresetNameAndAuthor` at `0x10002cabc` copies those fields from the edit preset to the active preset. The inspected method does not copy tone controls. OpenMeister keeps these edits in writable APP memories.
+
+**New slots.** `GM40Memory.emptyPresets` at `0x1000060e0` creates 128 entries via `GM40Preset.initWithNumber:` and `setup` at `0x10002461c`. The [field fixture](../test/archive_integrity_test.dart) records the defaults. `friendlyName` supplies “Empty preset” or “No name” for untitled slots. OpenMeister tests exact native equality for the empty label. The reference `isEmptyPreset` at `0x100027bdc` uses preset equality. The comparison code at `0x100027c38` and `0x100027ce0` tests controls and allows conditional exclusions. It does not compare names or credits. OpenMeister requires exact archived values and no name or credit to skip replacement review.
+
+**Level precision.** The 11 `GM40Preset.midiCtrl…` level getters from `0x1000265ec` to `0x100026e1c` narrow to float, multiply by a double 2.55, add 0.5 and truncate. This yields 127 for 50% and 229 for 90%. The separate `GM40Access.parameterUpdate:` path calls `sendSingleParameterDumpWithValue:forMidiKey:`. See [wired results](verification.md#wired-native-levels) for the exact tested scope. Timestamped private evidence includes the build hash and method addresses.
+
+**Modulation.** `GM40Preset.midiCtrlModFx` at `0x100026ed4` and `midiPresetModFx` at `0x100027400` pack the type and percentage into one byte. `setMidiCtrlModFx:` at `0x100026f10` converts the lower six bits back to a percentage. The [CC12 and CC26 rules](protocol.md#modulation-type-and-rate) come from separate wired tests.
+
+### Library actions
+
+These are static observations from GM40Remote 1.1.1 (25022702). They describe which actions exist in this build. They do not confirm iPad share destinations or the contents of an official re-export.
+
+| Controller | Evidence | OpenMeister behavior |
+| --- | --- | --- |
+| `ManagePresetViewController` | Rename at `0x100033b40` loads name and author. Duplicate at `0x100033524` references the suffix ` - Copy`. | [Name and credit editing](../test/managing_metadata_test.dart) preserves missing titles. Duplicate applies the suffix to named records. |
+| `ManagePresetViewController` | Destination replacement at `0x1000312e4` branches on `isEmptyPreset`. Insert at `0x100032e84` checks the final record and rejects insertion on the last row. | [Replacement review](../test/library_view_test.dart) protects any credited, named or modified slot, including changes below one MIDI step. The local exact default comparison can differ from the reference test. |
+| `LibraryContainerTVC` | `selectedMemoryNames` at `0x10003a26c`, Share at `0x10003cd78` and Delete at `0x10003d01c` support several memories. `deleteMemoriesByName:` at `0x10003cbdc` skips the active one. | [Select](preset-manager.md#export-or-delete-a-selection) protects the active and read-only memories from batch deletion. Recovery copies, review by record revision and desktop ZIP export are OpenMeister choices. |
 
 ## Local research root
 
@@ -45,6 +94,35 @@ The local **Factory_Presets_GM40.pdf** has the same SHA-256 as [the distributor 
 
 The comparison used [fredzo's factory40.gm40](https://github.com/fredzo/Hughes-KettnerRemote/blob/e3cc8535f6580f92db546e56bc423d550449660d/Hughes%26KettnerRemote/resources/factory40.gm40) as a **candidate** for the numeric settings behind each image. It is a third-party file with unknown provenance. The images and this file may share a source. Neither the bank nor the images are licensed here for redistribution.
 
+### Installed factory tables
+
+GM40Remote 1.1.1 (25022702) includes `factory_preset_name_table.dat` and
+`factory_preset_midiamp_table.dat`. Each has 90 entries. The [offline
+verifier](../tool/verify_factory_reference.dart) checks all three input
+hashes, imports the local community bank with the production text reader,
+then compares each name and the packed representation of each tone. It
+does not launch the app, open MIDI ports or write out the tables.
+
+```sh
+dart tool/verify_factory_reference.dart \
+  /Applications/GM40Remote.app/Wrapper/GM40Remote.app \
+  "$FACTORY_BANK"
+```
+
+Set `FACTORY_BANK` to the path of the [pinned community file](libraries.md).
+All 90 names and all 1,440 data bytes matched. The 13 native levels follow
+the [preset order](protocol.md), including Resonance before Presence.
+Bytes 13 and 14 are always zero. The last byte agrees with the stored
+flags plus Noise Gate in bit 7. FX Loop and Power Soak never vary in
+these rows, so this comparison cannot isolate those fields. The data is
+a local reference format, separate from 32-byte MIDI records.
+
+The installed `GM40Memory.setValuesForMidiKeysWithDictionaries:` at `0x100006680` calls `factoryPresetMemory` and `similarPreset:` before copying name and author. At `0x10000652c` the similarity check uses a threshold of 0.01, excludes channel Volume and includes power and post-EQ. [OpenMeister's labels](../lib/library/amp_labels.dart) require an exact match of the known fields, with a labeled Volume exception for the pinned first 90 rows. Conflicting reference labels fall back to the bank and letter. No match assigns a slot or changes metadata.
+
+This covers neither author metadata nor slots 91–128. It does not establish
+which tables the app uses at runtime or what any amp currently stores.
+Keep all three inputs private.
+
 ### Delay time and tempo
 
 Reading the panel numbers before matching the images matters. JPEG extraction orders the first page as 1, 2, then each subsequent pair as even, odd. I transcribed the BPM and slot displays from separate contact sheets, checked unclear text against the larger image, and compared by slot.
@@ -58,7 +136,11 @@ All 90 BPM displays, spanning 38 different raw codes, agree with the following c
 | 72 | 34 | 266 | 265 |
 | 85 | 17 | 434 | 435 |
 
-This establishes a display fit for the available images. It does not establish how the app quantizes a typed tempo, handles taps or transmits CC4 and CC36. Slot 2 displays 1176 BPM with the delay switch dark. A bypassed effect can still have a visible tempo.
+Slot 2 displays 1176 BPM with the delay switch dark. A bypassed effect can still have a visible tempo.
+
+Static inspection of build 25022702 confirmed the conversion independently. `RemoteViewController.setBeats:` divides 60000 by BPM. `GM40Preset.setDelayTime:` clamps the result to 51–1360 ms. `midiCtrlDelayTime` rounds the normalized interval to the nearest of 256 codes and `midiPresetDelayTime` uses the same conversion. `beats` computes the display before millisecond rounding. The private evidence index is `25022702-delay.json` with its own SHA-256 file.
+
+[OpenMeister's physical test](verification.md#wired-delay-time) compared standalone CC4 with native parameter 4. It did not record the official app's outgoing traffic or measure the audio delay.
 
 ### Percentage and indicators
 
@@ -81,14 +163,18 @@ The LED comparison covers stored sounds. Live bypass and an edit buffer can diff
 
 For each sampled control I located the dark pointer within the knob's outer ring and fitted a circle to distinct pointer centroids. With zero degrees straight up and clockwise positive, gain, delay level, modulation intensity and reverb matched a linear −135° to +135° sweep within 1.7°. Modulation rate fits the same sweep using the low six bits divided by 63. The four channel and modulation selector stripes had principal axes near −43°, −13°, +17° and +48°. Only APP and 40 W were sampled for the other selectors.
 
-The **Time** pointer follows a different curve. Slot 1 shows approximately −7° at raw 78. A linear sweep across 0–255 predicts about −52°. A two-line empirical fit gives a mean absolute deviation of 0.58° and maximum of 1.70° over the 38 distinct observed codes.
+The **Time** pointer in slot 1 shows about −7° at raw 78. A linear sweep predicts about −52°. The original screenshot fit used 38 codes up to 187 and extrapolated above them.
 
-```text
-D ≤ 134    angle = −135 + 219 × D / 134
-D > 134    angle =  135 − 51 × (255 − D) / 121
-```
+In build 25022702, `RemoteViewController.setupUserInterface` configures the time knob and `SynRotaryKnob.angleForValue:` interpolates the normalized interval to pointer travel. The [faceplate](../lib/ui/amp_faceplate.dart) uses the following points, including the final segment above the screenshot range. The [dial tests](../test/editor_test.dart) check each join and midpoint.
 
-The bend is inferred between observed codes 131 and 148. No codes above 187 were available. Use this only for visual calibration. Do not change MIDI or file serialization based on pointer angles.
+| Fraction of the delay range | Fraction of the 270° sweep |
+| --- | --- |
+| 0 | 0 |
+| 0.533 | 0.820 |
+| 0.965 | 0.992 |
+| 1 | 1 |
+
+Only the pointer follows this curve. Time codes remain linear.
 
 ### WMI Connect and bridge conditions (H01–H04)
 

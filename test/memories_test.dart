@@ -46,6 +46,25 @@ void main() {
     });
 
     test(
+      'file imports disambiguate names without changing the active bank',
+      () async {
+        final active = catalog.current;
+        final input = Memory(emptyLibrary('Solo').copyWith(readOnly: true));
+        await catalog.addImported(input, activate: false);
+        final imported = await Future.wait([
+          catalog.addImported(input, activate: false),
+          catalog.addImported(input, activate: false),
+        ]);
+        expect(imported.map((m) => m.library.name), ['Solo (1)', 'Solo (2)']);
+        expect(input.library.name, 'Solo');
+        expect(catalog.current, same(active));
+        final next = await reopen();
+        expect(names(next), ['My presets', 'Solo', 'Solo (1)', 'Solo (2)']);
+        expect(next.items.skip(1).every((m) => m.library.readOnly), isTrue);
+      },
+    );
+
+    test(
       'order and selection survive imports, restarts and duplicate titles',
       () async {
         final first = catalog.current;
@@ -130,6 +149,34 @@ void main() {
       await next.reorder(1, 0);
       expect(names(await reopen()), ['Second', 'My presets']);
     });
+  });
+
+  testWidgets('Duplicate suggests an encodable title for a full-length name', (
+    tester,
+  ) async {
+    final title = 'x' * 1024;
+    final root = Directory.systemTemp.createTempSync('om40-duplicate-');
+    addTearDown(() => root.deleteSync(recursive: true));
+    final catalog = Catalog(root: root);
+    addTearDown(catalog.dispose);
+    await tester.runAsync(() async {
+      await catalog.open();
+      await catalog.add(Memory(emptyLibrary(title)));
+    });
+    await tester.pumpWidget(MaterialApp(home: Memories(catalog: catalog)));
+    await tester.tap(find.byIcon(Icons.more_horiz).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Duplicate'));
+    await tester.pumpAndSettle();
+    final input = tester.widget<TextFormField>(find.byType(TextFormField));
+    expect(input.initialValue, '${'x' * 1019}… (1)');
+    expect(
+      catalog.library.copyWith(name: input.initialValue).encode(),
+      isNotEmpty,
+    );
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(catalog.library.name, title);
   });
 
   testWidgets('dragging a memory calls reorder with its final index', (

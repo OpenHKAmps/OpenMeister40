@@ -59,15 +59,18 @@ void main() {
     await show(slot: 1, waiting: true);
     await show(slot: 1);
     await tapAfter(600);
-    await tapAfter(50);
-    await tapAfter(1361);
+    await tapAfter(2000);
+    await tapAfter(2100);
     expect(sent, isEmpty);
 
     // An ordinary rebuild must not interrupt the gesture.
     await show(slot: 1);
     await tapAfter(600);
-    final delay = delayRawForMs(600);
+    await tapAfter(500);
+    final first = delayRawForMs(600);
+    final delay = delayRawForMs(550);
     expect(sent, [
+      [0xb0, 4, first],
       [0xb0, 4, delay],
     ]);
     expect(session.toneRevert!.controls, [4]);
@@ -75,6 +78,7 @@ void main() {
     await session.revertTone(session.toneRevert!);
     await session.revertTone(session.toneRevert!);
     expect(sent, [
+      [0xb0, 4, first],
       [0xb0, 4, delay],
       [0xb0, 4, 40],
       [0xb0, 4, delay],

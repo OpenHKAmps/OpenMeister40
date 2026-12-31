@@ -13,7 +13,7 @@
 			<string>Alternate</string>
 			<key>LSItemContentTypes</key>
 			<array>
-				<string>org.openhkamp.openmeister40.gm40memory</string>
+				<string>com.de.synergetik.GM40Remote.gm40memory</string>
 			</array>
 		</dict>
 	</array>
@@ -21,7 +21,7 @@
 	<array>
 		<dict>
 			<key>UTTypeIdentifier</key>
-			<string>org.openhkamp.openmeister40.gm40memory</string>
+			<string>com.de.synergetik.GM40Remote.gm40memory</string>
 			<key>UTTypeDescription</key>
 			<string>GrandMeister Deluxe 40 Memory</string>
 			<key>UTTypeConformsTo</key>
@@ -34,6 +34,8 @@
 				<array>
 					<string>gm40memory</string>
 				</array>
+				<key>public.mime-type</key>
+				<string>application/gm40remote</string>
 			</dict>
 		</dict>
 	</array>

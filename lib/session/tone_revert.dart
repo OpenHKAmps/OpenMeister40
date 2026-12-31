@@ -37,8 +37,8 @@ class ToneRevert {
     final parameter = byCc[id]!;
     final value = tone.values[id]!;
     if (parameter.choices.isNotEmpty) return parameter.display(value);
-    if (id == 4) return '${(51 + tone.raw[4]! * 1309 / 255).round()} ms';
-    final percent = id == 26 ? value / 127 : tone.raw[id]! / 255;
+    if (id == 4) return '${delayMsForCode(tone.raw[4]!).round()} ms';
+    final percent = id == 26 ? (tone.raw[12]! & 63) / 63 : tone.raw[id]! / 255;
     return '${(100 * percent).round()}%';
   }
 
@@ -107,7 +107,7 @@ extension ToneEditing on AmpSession {
     _switches
       ..clear()
       ..addAll(baseline.switches);
-    for (final level in AmpSession._effectSwitch.keys) {
+    for (final level in effectLevelSwitch.keys) {
       _updateIndicator(level);
     }
     _revision++;
@@ -148,7 +148,7 @@ extension ToneEditing on AmpSession {
     final values = {...target.values, id: _values[id]!};
     final raw = {...target.raw};
     final switches = {...target.switches};
-    if (AmpSession._effectSwitch.containsValue(id)) {
+    if (effectLevelSwitch.containsValue(id)) {
       switches.remove(id);
       if (_switches[id] case final observed?) switches[id] = observed;
     }
@@ -219,7 +219,7 @@ extension ToneEditing on AmpSession {
         } else if (target.raw.containsKey(id)) {
           _raw[id] = target.raw[id]!;
         }
-        if (AmpSession._effectSwitch.containsValue(id)) {
+        if (effectLevelSwitch.containsValue(id)) {
           _switches.remove(id);
           if (target.switches[id] case final saved?) _switches[id] = saved;
         }
@@ -227,15 +227,13 @@ extension ToneEditing on AmpSession {
       // Restoring an inferred indicator must not manufacture a permanent
       // switch override. Use any newer status flags for that inference.
       if (_send != null) {
-        for (final level in AmpSession._effectSwitch.keys) {
+        for (final level in effectLevelSwitch.keys) {
           _updateIndicator(level);
         }
       }
       if (_sim case final simulator?) {
         simulator.revertBuffer(_raw);
-        for (final id in plan.controls.where(
-          AmpSession._effectSwitch.containsValue,
-        )) {
+        for (final id in plan.controls.where(effectLevelSwitch.containsValue)) {
           simulator.exchange(ControlChange(channel, id, _values[id]!).encode());
         }
       }
@@ -264,12 +262,6 @@ extension ToneEditing on AmpSession {
       if (controls.contains(12)) 12,
       ...controls,
     };
-    // CC12 includes a coarse rate. Reapply the fine rate if available.
-    if (order.contains(12) && _enabledControllers.contains(26)) order.add(26);
-    // A CC12 echo contains a coarser rate than the original six-bit field.
-    // Use the captured rate, including any subsequent independent CC26
-    // input, instead of feeding that rounded echo back into the amp.
-    final speed = values[26]!;
     final initialGlobalEq = config?.globalEq;
     _auditioning = true;
     _announce();
@@ -280,15 +272,33 @@ extension ToneEditing on AmpSession {
           throw StateError('EQ mode changed. Check the current amp tone.');
         }
         final value = switch (id) {
-          12 => modulationControl(byCc[12]!.indexFor(values[12]!), speed),
-          26 => speed,
+          // A type-only Revert keeps the current speed, including newer
+          // controller input. Send CC26 only when rate is also being undone.
+          12 => modulationControl(
+            byCc[12]!.indexFor(values[12]!),
+            order.contains(26) ? values[26]! : _values[26]!,
+          ),
           _ => values[id]!,
         };
         // As with an individual Live edit, update the editor optimistically.
         // A hardware report can then refine the value. A full panel query
         // would revoke the Live grant and make immediate Redo impossible.
-        _control(id, value, local: true);
-        await send(ControlChange(channel, id, value).encode());
+        final sendDelay = _sendDelayTime;
+        final sendLevel = _sendNativeLevel;
+        if (id == 4 && sendDelay != null) {
+          final code = target.raw[4]!;
+          _delayChannel = null;
+          _setNative(id, code);
+          await sendDelay(code);
+        } else if (sendLevel != null && nativeLevelFields.contains(id)) {
+          final code = target.raw[id]!;
+          _delayChannel = null;
+          _setNative(id, code);
+          await sendLevel(id, code);
+        } else {
+          _control(id, value, local: true);
+          await send(ControlChange(channel, id, value).encode());
+        }
       }
       check();
     } catch (_) {

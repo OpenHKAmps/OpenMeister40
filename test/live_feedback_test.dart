@@ -33,7 +33,10 @@ void main() {
     input(GmSysex.reportPreset(0, preset, editBuffer: true));
   }
 
-  Future<MidiLivePermit> start(int raw) async {
+  Future<MidiLivePermit> start(
+    int raw, {
+    Set<int> controllers = const {29},
+  }) async {
     await midi.refresh();
     await midi.connect('A', 'A');
     driver.onWrite = (request) {
@@ -49,7 +52,7 @@ void main() {
     expect(amp.live, isFalse);
     final permit = midi.beginLive(
       channel: amp.channel,
-      controllers: const {29},
+      controllers: controllers,
       onRevoked: amp.disableLive,
     );
     addTearDown(permit.close);
@@ -95,14 +98,122 @@ void main() {
     amp.edit(29, 30);
     amp.edit(29, 31);
     expectOnlyEdit(30);
+    expect(() => amp.storeValues, throwsStateError);
     amp.disableLive();
     expect(permit.active, isFalse);
+    expect(amp.panelCurrent, isFalse);
+    expect(amp.hasStoreSource, isFalse);
+    expect(amp.hasLocalDraft, isFalse);
+    expect(() => amp.enableLive(permit.send), throwsStateError);
     pending.complete();
     await tester.pump();
     expectOnlyEdit(30);
     await expectLater(permit.send([0xb0, 29, 32]), throwsStateError);
     expect(amp.live, isFalse);
     expect(amp.error, isNull);
+  });
+
+  testWidgets('canceling linked Reverb cannot override later bypass evidence', (
+    tester,
+  ) async {
+    await start(42, controllers: const {29, 54});
+    input(GmSysex.reportConfig([16, 8, 0, 1]));
+    expect(amp.values[54], 0);
+    final gate = Completer<void>();
+    driver.onWrite = (_) => gate.future;
+    // A level change from a bypassed effect queues its paired switch.
+    amp.edit(29, 50);
+    amp.edit(54, 127);
+    expectOnlyEdit(50);
+    midi.revokeLive();
+    expect(amp.panelCurrent, isFalse);
+    expect(amp.hasStoreSource, isFalse);
+    input(GmSysex.reportConfig([16, 8, 0, 1]));
+    expect(amp.values[54], 0);
+    panel(99);
+    expect(amp.panelCurrent, isFalse, reason: 'Unrequested panel');
+    driver.onWrite = (request) {
+      expect(request, GmSysex.requestEditBuffer());
+      panel(100);
+    };
+    await amp.refresh();
+    expect(amp.panelCurrent, isTrue);
+    expect(amp.rawValues[29], 100);
+    expect(amp.values[54], 0);
+    expect(amp.storeValues[29], 0);
+    amp.edit(29, 65);
+    gate.complete();
+    await tester.pump();
+    expect(amp.panelCurrent, isTrue);
+    expect(amp.hasLocalDraft, isTrue);
+    expect(amp.values[29], 65);
+    expect(driver.writes.map((event) => event.bytes), [
+      [0xb0, 29, 50],
+      GmSysex.requestEditBuffer(),
+    ]);
+  });
+
+  testWidgets('a canceled native delay cannot settle a newer Live handoff', (
+    tester,
+  ) async {
+    await start(42);
+    amp.disableLive();
+    final first = Completer<void>();
+    amp.enableLive(
+      (_) async => fail('Unexpected CC'),
+      sendDelayTime: (_) => first.future,
+    );
+    amp.editDelayTime(93);
+    amp.disableLive();
+    expect(amp.panelCurrent, isFalse);
+    driver.onWrite = (_) => panel(100);
+    await amp.refresh();
+    final second = Completer<void>();
+    amp.enableLive((_) => second.future);
+    amp.edit(29, 88);
+    first.complete();
+    await tester.pump();
+    expect(amp.live, isTrue);
+    expect(() => amp.storeValues, throwsStateError);
+    second.complete();
+    await tester.pump();
+    amp.disableLive();
+    expect(amp.panelCurrent, isTrue);
+    expect(amp.hasStoreSource, isTrue);
+    expect(amp.storeValues[29], amp.rawValues[29]);
+  });
+
+  testWidgets('a failed handoff requires an explicit panel read', (
+    tester,
+  ) async {
+    await start(42);
+    amp.disableLive();
+    amp.enableLive((_) async => throw StateError('driver failed'));
+    amp.edit(29, 100);
+    await tester.pump();
+    expect(amp.live, isFalse);
+    expect(amp.panelCurrent, isFalse);
+    expect(amp.hasStoreSource, isFalse);
+    expect(amp.error, contains('driver failed'));
+  });
+
+  testWidgets('an interrupted knob leaves a delivered bypass intact', (
+    tester,
+  ) async {
+    await start(88, controllers: const {29, 54});
+    amp.edit(54, 0);
+    await tester.pump();
+    final gate = Completer<void>();
+    driver.onWrite = (_) => gate.future;
+    amp.edit(29, 90);
+    amp.disableLive();
+    gate.complete();
+    await tester.pump();
+    driver.onWrite = (_) => panel(90);
+    await amp.refresh();
+    expect(amp.panelCurrent, isTrue);
+    expect(amp.values[54], 0);
+    expect(amp.storeValues[29], 0);
   });
 
   testWidgets('one Reverb edit, wired echo, native report and rollback', (

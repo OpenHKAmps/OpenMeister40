@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:openmeister40/amp/parameters.dart';
 import 'package:openmeister40/protocol/sysex.dart';
 import 'package:openmeister40/session/amp_session.dart';
+import 'package:openmeister40/session/simulated_amp.dart';
 
 void main() {
   late AmpSession session;
@@ -148,6 +149,14 @@ void main() {
     session.receive([0xbf, 4, 50]);
     session.receive([0xbf, 36, 64]);
     expect(session.rawValues[4], 101);
+    // Standalone CC4 clears a previously set low bit even if its high
+    // seven bits did not change. Full-scale CC4 is one step below 255.
+    session.receive([0xbf, 4, 50]);
+    expect(session.rawValues[4], 100);
+    session.receive([0xbf, 4, 127]);
+    expect(session.rawValues[4], 254);
+    session.receive([0xbf, 36, 64]);
+    expect(session.rawValues[4], 255);
     session.receive([0xcf, 123]);
     expect(session.slot, 123);
     session.receive(GmSysex.reportParameter(16, 105));
@@ -161,6 +170,33 @@ void main() {
     session.receive(GmSysex.writeParameter(56, 30));
     expect(session.values[56], 100);
   });
+
+  test('a local time edit breaks a pending CC4 and CC36 pair', () {
+    session.connect((_) => throw StateError('no echo'));
+    reportPanel();
+    session.receive([0xb0, 4, 53]);
+    session.editDelayTime(108);
+    session.receive([0xb0, 36, 64]);
+    expect(session.rawValues[4], 108);
+    expect(session.hasLocalDraft, isTrue);
+  });
+
+  test(
+    'simulator reads back every delay code without writing its bank',
+    () async {
+      session.simulate();
+      final bank = session.bankDump!.toList();
+      final start = session.rawValues;
+      for (var code = 0; code < 256; code++) {
+        session.editDelayTime(code);
+        await session.refresh();
+        expect(session.values[4], code >> 1);
+        expect(session.rawValues, {...start, 4: code});
+      }
+      await session.requestBank();
+      expect(session.bankDump, bank);
+    },
+  );
 
   test(
     'request timeout, stale failures and immediate synchronous replies',
@@ -241,6 +277,15 @@ void main() {
       expect(sent, isEmpty);
       session.receive([0xb0, 80, 0]);
       reportPanel();
+      // Selecting a preview while Live handoffs are pending invalidates the
+      // panel. A late echo cannot restore permission. Request a fresh panel.
+      expect(session.panelCurrent, isFalse);
+      expect(() => session.enableLive(capture), throwsStateError);
+      final read = session.refresh();
+      expect(sent.single, GmSysex.requestEditBuffer());
+      reportPanel();
+      await read;
+      expect(session.panelCurrent, isTrue);
       session.enableLive(capture);
       session.connect(capture);
       expect(session.live, isFalse);
@@ -287,7 +332,43 @@ void main() {
     },
   );
 
-  test('local modulation edits retain full rate, wire feedback adjusts it', () {
+  test(
+    'GM40 modulation feedback and simulator agree on every controller value',
+    () {
+      final model = SimulatedAmp();
+      session.connect((_) async => fail('Unexpected request'));
+      reportPanel();
+      void seed(int code) {
+        model.load({...session.rawValues, 12: code});
+        session.receive(GmSysex.reportParameter(12, code));
+      }
+
+      void check(int cc, int value, int expected) {
+        final bytes = [0xb0, cc, value];
+        session.receive(bytes);
+        final reply = GmSysex.decode(model.exchange(bytes));
+        expect((reply.parameterId, reply.value), (12, expected));
+        expect(session.rawValues[12], expected);
+        expect(session.values[12], (expected ~/ 64) * 32);
+        expect(session.values[26], modulationRateControl(expected % 64));
+      }
+
+      for (final bit in [0, 1]) {
+        seed(bit);
+        for (var value = 0; value <= 127; value++) {
+          check(12, value, value * 2 + bit);
+        }
+      }
+      for (var type = 0; type < 4; type++) {
+        seed(type * 64);
+        for (var value = 0; value <= 127; value++) {
+          check(26, value, type * 64 + value ~/ 2);
+        }
+      }
+    },
+  );
+
+  test('local modulation type edit and its wire echo both retain speed', () {
     session.edit(26, 44);
     session.edit(12, 96);
     expect(session.values[12], 96);
@@ -300,7 +381,8 @@ void main() {
     session.edit(12, 32);
     expect(sent.single, [0xb0, 12, 43]);
     session.receive(sent.single);
-    expect(session.rawValues[12], 87);
+    expect(session.rawValues[12], 86);
+    expect(session.values[26], 44);
     expect(session.values[12], 32);
     session.channel = 2;
     expect(session.live, isFalse);

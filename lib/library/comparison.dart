@@ -5,6 +5,10 @@ import 'codec.dart';
 typedef FieldChange = ({String field, String before, String after});
 typedef SlotChange = ({int slot, String title, List<FieldChange> fields});
 
+/// Show the exact step alongside the percent in both comparison views.
+String formatNativeLevel(int value) =>
+    '${(value * 100 / 255).round()}% ($value/255)';
+
 /// Compare the projected amp fields, preserving the low bit of continuous
 /// controls. Metadata is compared only when both sides are app libraries.
 /// Reserved bytes are comparable only when both exact frames are available.
@@ -80,8 +84,8 @@ class BankComparison {
           final param = byCc[id]!;
           String format(int value) {
             if (param.choices.isNotEmpty) return param.display(value);
-            if (id == 4) return '${(51 + value * 1309 / 255).round()} ms';
-            return '${(value * 100 / 255).round()}% ($value/255)';
+            if (id == 4) return '${delayMsForCode(value).round()} ms';
+            return formatNativeLevel(value);
           }
 
           add(param.label, format(left), format(right));

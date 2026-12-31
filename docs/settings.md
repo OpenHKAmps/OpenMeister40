@@ -8,6 +8,8 @@ The [codec](../lib/protocol/settings.dart) parses two layouts. One wired Deluxe 
 
 ### Wired MIDI beta
 
+Open **Global Settings → Edit amplifier settings → Review amp defaults**. The [official app](research.md#editor-behavior-from-this-build) selects channel 1 with Omni on, Global EQ off and Global Power Soak off. OpenMeister shows the current values and reviews one group at a time. Already matching groups are disabled. Each change uses its existing confirmation and readback. This preserves stored presets. **Reset APP defaults** only resets local options.
+
 The APP channel and Omni controls configure local MIDI handling. **Edit amplifier settings** is separate. The [physical setup permit](../lib/midi/guarded_write.dart) allows either a routing edit or one global mode change. The route must meet the [session requirements](session.md#modes-and-safety). A current four-byte configuration must agree with the mute indication. Routing edits change byte 0. A mode edit changes only bit 2 or bit 5 of byte 2. Both preserve byte 1 and send zero in byte 3. The Power Soak mode requires a positive speaker flag and explicit cabinet confirmation. The flag only indicates a plug at the amplifier. A [CC30 output level change](device-controls.md#recall-and-power-soak) has its own review. Codec support for an offline edit does not grant transport permission.
 
 Matching background replies leave an open review valid. If the settings bytes, connection or verified identity change, the editor rejects the stale review. Read the settings again before retrying.
@@ -87,8 +89,7 @@ vectors are synthetic. Run `flutter test test/settings_test.dart test/sysex_test
    persistence, chronology or the physical effect. After a timeout, reread
    and inspect the state instead of automatically retrying.
 
-The codec has no **Default** operation. A third-party editor’s default widget
-values do not establish official reset scope. It never pairs a setup change
+The codec has no bulk reset command. OpenMeister never pairs a setup change
 with a power-level command. In particular, fredzo’s settings handler may send
 parameter 30 after its configuration command. That additional action can
 change output power and is deliberately excluded. Enabling a global mode

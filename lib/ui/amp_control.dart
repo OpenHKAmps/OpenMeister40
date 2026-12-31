@@ -1,4 +1,5 @@
 import 'package:flutter/gestures.dart';
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
@@ -16,6 +17,7 @@ class AmpControl extends StatefulWidget {
     this.stepDescription,
     this.onTap,
     this.onHold,
+    this.onReset,
     this.onAdjust,
     this.onDrag,
     this.onDragEnd,
@@ -26,6 +28,9 @@ class AmpControl extends StatefulWidget {
   final String Function(int delta)? stepDescription;
   final Widget child;
   final VoidCallback? onTap, onHold, onDragEnd;
+
+  /// Only continuous dials support returning to the bottom of the range.
+  final VoidCallback? onReset;
   final ValueChanged<int>? onAdjust;
   final ValueChanged<double>? onDrag;
 
@@ -61,6 +66,26 @@ class _AmpControlState extends State<AmpControl> {
     final drag = widget.onDrag;
     final hold = widget.onHold;
     final tap = widget.onTap;
+    final reset = widget.onReset;
+    // A stored tone in Compare is still readable. Keep its label and value
+    // without exposing a button, slider, shortcut or gesture recognizer.
+    if (adjust == null &&
+        drag == null &&
+        hold == null &&
+        tap == null &&
+        reset == null) {
+      return Semantics(
+        container: true,
+        excludeSemantics: true,
+        label: widget.label,
+        value: widget.value,
+        enabled: false,
+        child: MouseRegion(
+          cursor: SystemMouseCursors.basic,
+          child: widget.child,
+        ),
+      );
+    }
     // The native compact layout scrolls inside Flutter. An embedded desktop
     // panel can also scroll in its browser even without a Flutter Scrollable.
     final scrollable = Scrollable.maybeOf(context, axis: Axis.vertical);
@@ -73,10 +98,15 @@ class _AmpControlState extends State<AmpControl> {
       slider: adjust != null,
       onTap: tap,
       onLongPress: hold,
+      customSemanticsActions: reset == null
+          ? null
+          : {const CustomSemanticsAction(label: 'Reset to minimum'): reset},
       onIncrease: adjust == null ? null : () => adjust(1),
       onDecrease: adjust == null ? null : () => adjust(-1),
       child: CallbackShortcuts(
         bindings: {
+          const SingleActivator(LogicalKeyboardKey.home, includeRepeats: false):
+              ?reset,
           if (adjust != null)
             for (final (key, delta) in [
               (LogicalKeyboardKey.arrowUp, 1),
@@ -126,6 +156,7 @@ class _AmpControlState extends State<AmpControl> {
                 excludeFromSemantics: true,
                 behavior: HitTestBehavior.opaque,
                 onTap: tap,
+                onDoubleTap: reset,
                 onPanUpdate: drag == null
                     ? null
                     : (details) => drag(details.delta.dx - details.delta.dy),
