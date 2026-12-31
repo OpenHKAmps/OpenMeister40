@@ -10,6 +10,7 @@ separate reports. A bank file does not back them up.
 |---|---|---|
 | **Export SysEx** (`.syx`) | Original full bank report, including unknown bits, framing and checksum | Available only for a retained report. No APP names, authors or active selection. |
 | **Export** (`.gm40memory`) | Known settings for all 128 presets, names, authors, saved active index and archive read-only flag | No raw frame, opaque device bytes or local backup status. Reimported copies can be writable. |
+| **Select → Export** | One `.gm40memory` for each saved library, including protected ones | [Multiple exports](preset-manager.md#export-or-delete-a-selection) use a ZIP on desktop and web. Use **Export SysEx** separately for original reports. |
 | `.gm40` | All 128 sets of known raw values and supported text labels | No archive precision beyond device steps, selection, lock or reserved bytes. Unnamed slots acquire generated labels. |
 | `.gmp` | One preset's known values and supported text labels | Imports into the first slot of a new APP memory. |
 

@@ -154,7 +154,10 @@ class _ActionButton extends StatelessWidget {
   }
 
   bool _enabled(_Action action) =>
-      !last || (action != _Action.below && action != _Action.duplicate);
+      !last ||
+      (action != _Action.above &&
+          action != _Action.below &&
+          action != _Action.duplicate);
 
   @override
   Widget build(BuildContext context) {

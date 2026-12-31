@@ -112,12 +112,12 @@ class _SettingsPopoverState extends State<SettingsPopover> {
           studio.globalEq = false;
           studio.globalSoak = false;
         }),
-        child: const SizedBox(
+        child: SizedBox(
           height: 44,
           child: Center(
             child: Text(
-              'Default',
-              style: TextStyle(color: Color(0xffff3030), fontSize: 15),
+              physical ? 'Reset APP defaults' : 'Default',
+              style: const TextStyle(color: Color(0xffff3030), fontSize: 15),
             ),
           ),
         ),

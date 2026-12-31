@@ -58,6 +58,10 @@ class SimulatedAmp {
               ? _report()
               : GmSysex.reportPreset(frame.slot, _bank[frame.slot]),
         0x01 => GmSysex.reportBank(_bank),
+        0x04
+            when frame.parameterId == 4 ||
+                nativeLevelFields.contains(frame.parameterId) =>
+          _setNative(frame.parameterId, frame.value),
         0x10 => GmSysex.reportConfig([
           0,
           _bypasses | (_muted ? GmConfig.longGlobalMute : 0),
@@ -87,6 +91,11 @@ class SimulatedAmp {
       return GmSysex.reportParameter(id, enabled ? 127 : 0);
     }
     if (byCc[id]!.isTransient) return message;
+    if (id == 12 || id == 26) {
+      final packed = modulationFromControl(id, raw, _buffer[12]!);
+      _buffer[12] = packed;
+      return GmSysex.reportParameter(12, packed);
+    }
     final cc = sysexToCc(_buffer);
     if (id == 31) {
       final channel = byCc[31]!;
@@ -101,10 +110,14 @@ class SimulatedAmp {
       return _report();
     }
     cc[id] = raw;
-    if (id == 12) cc[26] = ((raw & 31) << 2) + 2;
-    final key = id == 26 ? 12 : id;
-    _buffer[key] = ccToSysex(cc, original: _buffer)[key]!;
-    return GmSysex.reportParameter(key, _buffer[key]!);
+    if (id == 4) return _setNative(id, raw << 1);
+    _buffer[id] = ccToSysex(cc, original: _buffer)[id]!;
+    return GmSysex.reportParameter(id, _buffer[id]!);
+  }
+
+  List<int> _setNative(int field, int code) {
+    _buffer[field] = code;
+    return GmSysex.reportParameter(field, code);
   }
 
   /// Replace an edited tone without the side effects of a program recall.

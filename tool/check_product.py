@@ -110,7 +110,8 @@ def check_android(root):
     launcher = filters.pop("android.intent.action.MAIN")
     require(any(c.get(ns + "name") == "android.intent.category.LAUNCHER"
                 for c in launcher.findall("category")), "Android: missing launcher")
-    expected = {"application/octet-stream", "audio/x-syx", "application/x-gm40memory"}
+    expected = {"application/octet-stream", "audio/x-syx", "application/x-gm40memory",
+                "application/gm40remote"}
     for action in ("VIEW", "SEND"):
         intent = filters.pop("android.intent.action." + action)
         kinds = {d.get(ns + "mimeType") for d in intent.findall("data")} - {None}
@@ -144,6 +145,10 @@ def check_linux(root):
     require(set(entry["MimeType"].strip(";").split(";")) == types ==
             {node.get("type") for node in entries}, "Linux: wrong MIME types")
     globs = {g.get("pattern") for m in entries for g in m.findall("{*}glob")}
+    aliases = [(node.get("type"), alias.get("type"))
+               for node in entries for alias in node.findall("{*}alias")]
+    require(aliases == [("application/x-gm40memory", "application/gm40remote")],
+            "Linux: wrong GM40 MIME alias")
     require(globs == {"*.gm40memory"}, "Linux: wrong file extensions")
     magic = [m.get("value") for node in entries for m in node.findall(".//{*}match")]
     require(magic == [r"\xF0\x00\x20\x44\x00\x10\x00\x0A\x00\x41"],
@@ -176,6 +181,17 @@ def check_windows(root):
             "Windows: unguarded or missing document bridge")
 
 
+def check_embed_outputs(settings):
+    phases = re.findall(r"isa = PBXShellScriptBuildPhase;([^}]+)", settings)
+    embed = [phase for phase in phases if "macos_assemble.sh embed" in phase]
+    require(len(embed) == 1, "macos: expected one Flutter embed phase")
+    paths = re.search(r"outputPaths = \((.*?)\);", embed[0], re.S)
+    for name in ("App", "FlutterMacOS"):
+        output = f"$(TARGET_BUILD_DIR)/$(FRAMEWORKS_FOLDER_PATH)/{name}.framework"
+        require(paths and f'"{output}"' in paths.group(1),
+                f"macos: missing embed output for {name}.framework")
+
+
 def check_apple(root, host):
     project = root / host / "Runner.xcodeproj"
     runner = root / host / "Runner"
@@ -191,6 +207,9 @@ def check_apple(root, host):
     ids = re.findall(r'^\s*PRODUCT_BUNDLE_IDENTIFIER\s*=\s*"?([^";]+)"?;', settings, re.M)
     app_ids = {value for value in ids if not value.endswith(".RunnerTests")}
     if mac:
+        # A Dart-only rebuild replaces the embedded framework. Its output
+        # must participate in Xcode's dependency graph for the outer seal.
+        check_embed_outputs(settings)
         config = text(runner / "Configs/AppInfo.xcconfig")
         require(re.findall(r"^PRODUCT_NAME\s*=\s*(.+)$", config, re.M) == [NAME],
                 "macos: wrong product name")
@@ -217,11 +236,14 @@ def check_apple(root, host):
     require(not info.get("UTExportedTypeDeclarations"), f"{host}: unexpected exported type")
     documents = info.get("CFBundleDocumentTypes", [])
     declarations = info.get("UTImportedTypeDeclarations", [])
-    uti = "org.openhkamp.openmeister40.gm40memory"
+    uti = "com.de.synergetik.GM40Remote.gm40memory"
     require(len(documents) == len(declarations) == 1 and
             documents[0]["LSItemContentTypes"] == [uti] and
             documents[0]["CFBundleTypeRole"] == "Viewer" and
+            documents[0]["LSHandlerRank"] == "Alternate" and
             declarations[0]["UTTypeIdentifier"] == uti and
+            declarations[0]["UTTypeConformsTo"] == ["public.data"] and
+            declarations[0]["UTTypeTagSpecification"]["public.mime-type"] == "application/gm40remote" and
             declarations[0]["UTTypeTagSpecification"]["public.filename-extension"] == ["gm40memory"],
             f"{host}: wrong document registration")
     require("MemoryDocuments.shared.open" in delegates and

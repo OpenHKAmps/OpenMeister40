@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
 import '../amp/conversion.dart';
+import '../amp/parameters.dart' show delayMsForCode;
 import '../library/codec.dart';
 import '../library/draft.dart';
 import '../library/generated_title.dart';
@@ -28,7 +29,7 @@ class Workstation extends ChangeNotifier {
     : journal = TransferJournal(root: root),
       amp = AmpSession(
         onPanelReadFailure: midi.forgetPanel,
-        canReadReverbStatus: () => midi.verifiedIdentity != null,
+        canReadEffectStatus: () => midi.verifiedIdentity != null,
       ) {
     _input = midi.messages.listen(_receive);
     midi.addListener(_route);
@@ -79,6 +80,12 @@ class Workstation extends ChangeNotifier {
     try {
       amp.enableLive(
         grant.send,
+        sendDelayTime: midi.verifiedIdentity == null
+            ? null
+            : grant.sendDelayTime,
+        sendNativeLevel: midi.verifiedIdentity == null
+            ? null
+            : grant.sendNativeLevel,
         controllers: grant.controllers,
         allowAudition: midi.allowsAudition,
         onClose: grant.close,
@@ -176,7 +183,7 @@ class Workstation extends ChangeNotifier {
     final value = hardware && comparing
         ? (amp.rawBank[slot]?[4])
         : buffer.rawValues[4];
-    return (51 + (value ?? 0) * 1309 / 255).round();
+    return delayMsForCode(value ?? 0).round();
   }
 
   /// Resolve differences only after an explicit comparison and direction choice.
@@ -239,12 +246,28 @@ class Workstation extends ChangeNotifier {
 
   Map<int, int> get values =>
       comparing ? {...buffer.values, ...?original} : buffer.values;
-  Set<int> get changed => changedControls(
-    current: buffer.values,
-    currentRaw: buffer.rawValues,
-    stored: original,
-    storedRaw: _storedRaw,
-  );
+
+  /// APP and Simulator retain local settings. A real AMP uses its own report.
+  bool get usesGlobalEq =>
+      hardware && !amp.simulated ? amp.config?.globalEq == true : globalEq;
+
+  bool get usesGlobalSoak =>
+      hardware && !amp.simulated ? amp.config?.globalSoak == true : globalSoak;
+
+  /// The faceplate marker describes preset edits. An external change since
+  /// the last backup must remain visible even when the control is global.
+  Set<int> get changed {
+    final changes = changedControls(
+      current: buffer.values,
+      currentRaw: buffer.rawValues,
+      stored: original,
+      storedRaw: _storedRaw,
+    );
+    if (changes.isEmpty || previous != null) return changes;
+    if (usesGlobalEq) changes.removeAll(const [24, 25]);
+    if (usesGlobalSoak) changes.remove(30);
+    return changes;
+  }
 
   // MIDI setup notifications from the host may cancel identity discovery
   // while the panel or a cached bank refresh is still outstanding. Finish
@@ -561,20 +584,40 @@ class Workstation extends ChangeNotifier {
     notifyListeners();
   }
 
-  void edit(int id, int raw) {
+  /// Change time alone, leaving the delay bypass and level untouched.
+  void editDelayTime(int code) {
+    _pending = null;
+    comparing = false;
+    buffer.editDelayTime(code);
+  }
+
+  /// Preserve both halves of each MIDI step, including the first native
+  /// level above zero. The bypass is a separate control on the amp.
+  void editNativeLevel(int field, int code) =>
+      _editControl(field, code, native: true);
+
+  void edit(int id, int raw) => _editControl(id, raw, native: false);
+
+  void _editControl(int id, int raw, {required bool native}) {
     // A destination chosen after another edit must not silently store the
     // earlier snapshot. The user can re-arm with the current tone.
     _pending = null;
     comparing = false;
     final target = buffer;
-    // Only a deliberate knob edit changes bypass. Capture switch state before
-    // the level update, which can itself change the inferred indicator.
-    final adjustReverb =
-        id == 29 &&
-        target.values[29] != raw &&
-        (target.values[54]! >= 64) != (raw > 0);
-    target.edit(id, raw);
-    if (adjustReverb) target.edit(54, raw > 0 ? 127 : 0);
+    // Capture bypass before the level update can change the indicator.
+    // Incoming MIDI goes through the session and never synthesizes a send.
+    final toggle = effectLevelSwitch[id];
+    final enabled = raw > 0 ? 127 : 0;
+    final adjustSwitch =
+        toggle != null &&
+        (native ? target.rawValues[id] : target.values[id]) != raw &&
+        target.values[toggle] != enabled;
+    if (native) {
+      target.editNativeLevel(id, raw);
+    } else {
+      target.edit(id, raw);
+    }
+    if (adjustSwitch) target.edit(toggle, enabled);
   }
 
   void compare() {
@@ -584,13 +627,15 @@ class Workstation extends ChangeNotifier {
       );
     }
     if (original == null) throw StateError('Back up the AMP memory first.');
+    // Store captures whichever side of Compare was visible when armed.
+    _pending = null;
     comparing = !comparing;
     notifyListeners();
   }
 
   Gm40Preset _snapshot() {
     if (!hardware) {
-      return comparing ? preset : preset.withRaw(buffer.rawValues);
+      return comparing ? preset : preset.withRaw(buffer.storeValues);
     }
     if (comparing && previous != null) return previous!;
     if (!amp.hasStoreSource && !(comparing && amp.rawBank.containsKey(slot))) {
@@ -598,7 +643,9 @@ class Workstation extends ChangeNotifier {
         'Read the current amp tone or preview a stored slot first.',
       );
     }
-    return Gm40Preset.fromSysex(comparing ? amp.rawBank[slot]! : amp.rawValues);
+    return Gm40Preset.fromSysex(
+      comparing ? amp.rawBank[slot]! : amp.storeValues,
+    );
   }
 
   void arm() {
@@ -619,12 +666,14 @@ class Workstation extends ChangeNotifier {
       final revision = app.toneRevision;
       final bank = catalog.refAt(catalog.index).key;
       final pending = _pending;
+      final wasComparing = comparing;
       await catalog.store(destination, source);
       // The save completed for its original snapshot. A later gesture,
       // selection or change of memory owns the editor now.
       if (hardware ||
           catalog.refAt(catalog.index).key != bank ||
           app.toneRevision != revision ||
+          comparing != wasComparing ||
           !identical(pending, _pending)) {
         if (identical(pending, _pending)) _pending = null;
         notifyListeners();
@@ -638,6 +687,12 @@ class Workstation extends ChangeNotifier {
 
   Future<void> rename({String? name, String? author}) async {
     if (hardware) throw StateError('Names are stored in APP memory.');
+    // Disarm before yielding. A new Store armed while saving belongs to
+    // the later gesture, not to this metadata edit.
+    if (storing) {
+      _pending = null;
+      notifyListeners();
+    }
     await catalog.store(slot, preset.copyWith(name: name, author: author));
     notifyListeners();
   }
@@ -671,12 +726,16 @@ class Workstation extends ChangeNotifier {
     final active = catalog.index;
     Gm40Preset resolve(LibraryEntry entry) {
       final source = entry.source;
-      if (source == null) return emptyPreset().copyWith(name: entry.name);
-      final item =
-          originalRows[source.index ?? active].library.presets[entry.slot];
-      return source.names[entry.slot] == entry.name
-          ? item
-          : item.copyWith(name: entry.name);
+      final item = source == null
+          ? emptyPreset()
+          : originalRows[source.index ?? active].library.presets[entry.slot];
+      if (entry.nameOverride == null && entry.authorOverride == null) {
+        return item;
+      }
+      return item.copyWith(
+        name: entry.nameOverride,
+        author: entry.authorOverride,
+      );
     }
 
     if (index == null) {
@@ -700,6 +759,9 @@ class Workstation extends ChangeNotifier {
       if (destination.backup || destination.library.readOnly) {
         throw StateError('Duplicate this memory to edit it.');
       }
+      // An unchanged Manage save or export keeps the current APP draft,
+      // selected slot and undo point. Explicit slot selection follows separately.
+      if (save.activateOnly && active == index) return;
       final updated = save.activateOnly
           ? null
           : destination.library.copyWith(

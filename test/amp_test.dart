@@ -62,6 +62,41 @@ void main() {
       expect(() => byCc[4]!.display(128), throwsRangeError);
     });
 
+    test('native Delay Time quantizes once across all 256 positions', () {
+      expect(delayCodeForMs(0), 0);
+      expect(delayCodeForMs(2000), 255);
+      expect(delayCodeForMs(60000 / 100), 107);
+      expect(delayCodeForMs(60000 / 510), 13);
+      // Rounding to whole milliseconds first would select another code.
+      expect(delayCodeForMs(500.4), 88);
+      expect(delayCodeForMs(500), 87);
+      expect(() => delayCodeForMs(double.nan), throwsArgumentError);
+      expect(() => delayMsForCode(-1), throwsRangeError);
+      expect(() => delayMsForCode(256), throwsRangeError);
+      for (var code = 0; code < 256; code++) {
+        final ms = delayMsForCode(code);
+        expect(delayCodeForMs(ms), code);
+        expect(delayCodeForMs(ms.round()), code);
+      }
+      // Integer arithmetic gives an independent nearest-step check for
+      // every tempo accepted by the faceplate, including both limits.
+      for (var bpm = 44; bpm <= 1176; bpm++) {
+        final numerator = (60000 - 51 * bpm) * 255;
+        final denominator = 1309 * bpm;
+        final nearest = (numerator + denominator ~/ 2) ~/ denominator;
+        expect(delayCodeForMs(60000 / bpm), nearest.clamp(0, 255));
+      }
+      for (final (code, bpm) in [
+        (13, 510),
+        (106, 101),
+        (107, 100),
+        (108, 99),
+        (255, 44),
+      ]) {
+        expect((60000 / delayMsForCode(code)).round(), bpm);
+      }
+    });
+
     test('delay round trips all steps, with finite endpoints', () {
       expect(delayRawForMs(-1), 0);
       expect(delayMsForRaw(0), 51);
@@ -123,6 +158,48 @@ void main() {
   });
 
   group('SysEx projection', () {
+    test('GM40 controller updates preserve the other modulation bits', () {
+      for (var previous = 0; previous <= 255; previous++) {
+        for (var value = 0; value <= 127; value++) {
+          final type = modulationFromControl(12, value, previous);
+          final rate = modulationFromControl(26, value, previous);
+          if (type != value * 2 + previous % 2 ||
+              rate != (previous ~/ 64) * 64 + value ~/ 2) {
+            fail('Unexpected modulation mapping for $previous with $value');
+          }
+        }
+      }
+      expect(() => modulationFromControl(1, 0, 0), throwsArgumentError);
+      expect(() => modulationFromControl(12, 128, 0), throwsRangeError);
+      expect(() => modulationFromControl(26, 0, 256), throwsRangeError);
+    });
+
+    test('CC26 pairs are equivalent for every rate in every type', () {
+      for (var step = 0; step <= 63; step++) {
+        final cc = modulationRateControl(step);
+        expect(cc, 2 * step + (step < 32 ? 0 : 1));
+        for (var type = 0; type < 4; type++) {
+          final raw = {12: type * 64 + step};
+          final stored = sysexToCc(raw);
+          expect(stored[26], cc);
+          final alias = {...stored, 26: cc ^ 1};
+          final currentRaw = ccToSysex(alias);
+          expect(currentRaw, raw);
+          expect(
+            changedControls(
+              current: alias,
+              currentRaw: currentRaw,
+              stored: stored,
+              storedRaw: raw,
+            ),
+            isEmpty,
+          );
+        }
+      }
+      expect(() => modulationRateControl(-1), throwsRangeError);
+      expect(() => modulationRateControl(64), throwsRangeError);
+    });
+
     test('every eight-bit value survives a no-op edit', () {
       for (var raw = 0; raw < 256; raw++) {
         final source = {1: raw, 4: raw, 12: raw, 56: raw, 57: raw};

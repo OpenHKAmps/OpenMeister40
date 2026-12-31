@@ -97,7 +97,7 @@ void main() {
         'Duo.夜',
         'Single',
         'Amp',
-        'Set • 40',
+        'Set • 40 (1)',
       ]);
       expect(deluxe.items[3].library.presets.first.name, 'Solo');
       expect(deluxe.items[4].backup, isTrue);

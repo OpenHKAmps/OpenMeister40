@@ -116,6 +116,10 @@ void main() {
     output['send'] = ((JSArray<JSNumber> data) {
       requests.add(data.toDart.map((x) => x.toDartInt).toList());
       final message = requests.last;
+      if (listEquals(message, GmSysex.writeParameter(4, 107))) {
+        emit(GmSysex.reportParameter(4, 107));
+        return;
+      }
       if (message.length == 3) {
         if (message[1] == 30) ordinal = message.last ~/ 31;
         return;
@@ -199,6 +203,9 @@ void main() {
     final live = transport.beginLive(channel: 1);
     await live.send(reverb);
     expect(requests.last, reverb);
+    await live.sendDelayTime(107);
+    expect(requests.last, GmSysex.writeParameter(4, 107));
+    expect(studio.amp.rawValues[4], 107);
     expect(transport.allowsRecall, isFalse);
     expect(transport.allowsPower, isFalse);
     expect(transport.allowsSpeakerOff, isTrue);
@@ -262,6 +269,7 @@ void main() {
     await transport.disconnect();
     expect(current.active, isFalse);
     await expectLater(current.send(reverb), throwsStateError);
+    await expectLater(current.sendDelayTime(107), throwsStateError);
     expect(requests, hasLength(beforeDisconnect));
     expect(requests.where((message) => message.length <= 3), [
       reverb,

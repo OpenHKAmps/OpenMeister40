@@ -8,8 +8,9 @@ import 'package:http/http.dart' as http;
 
 import 'codec.dart';
 
-/// The same file appears in two community editors. A match establishes
-/// provenance to those repositories, never factory accuracy on an amplifier.
+/// This exact community file matches the installed GM40Remote 1.1.1
+/// tables for slots 1–90. See tool/verify_factory_reference.dart.
+/// The other 38 slots and any given amplifier remain unverified.
 const communityFactoryHash =
     '907bd74ca35f60227fe6cce3dbb0477397a4959b39dd10993452afdb22fbde34';
 

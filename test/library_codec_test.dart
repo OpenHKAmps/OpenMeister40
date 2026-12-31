@@ -6,6 +6,8 @@ import 'package:openmeister40/amp/conversion.dart';
 import 'package:openmeister40/amp/parameters.dart';
 import 'package:openmeister40/library/codec.dart';
 
+const _levelIds = [56, 57, 21, 22, 23, 24, 25, 29, 28, 27, 1];
+
 Gm40Library _bank(int offset) => Gm40Library(
   name: 'Set 🎸 #$offset',
   activePresetNumber: 127,
@@ -15,7 +17,7 @@ Gm40Library _bank(int offset) => Gm40Library(
     return Gm40Preset.fromSysex(
       {
         ...ccToSysex(defaultValues),
-        56: n,
+        for (final id in _levelIds) id: n,
         4: n,
         12: n,
         30: n % 5 * 31,
@@ -45,6 +47,9 @@ void main() {
           final source = original.presets[index];
           expect(preset.name, source.name);
           expect(preset.author, source.author);
+          for (final id in _levelIds) {
+            expect(preset.toSysex()[id], start + index, reason: 'Level $id');
+          }
           expect(preset.toSysex(), source.toSysex());
           expect(
             preset.copyWith(values: preset.values).toSysex(),

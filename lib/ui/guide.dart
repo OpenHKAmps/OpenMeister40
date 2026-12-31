@@ -49,13 +49,13 @@ final _topics = [
   const GuideTopic(
     'APP and AMP memory',
     'OpenMeister · Editing',
-    'APP edits the selected library on this device. AMP shows the simulator or connected amplifier. Tap either red display to select a slot. Hold it for three seconds or press Shift + Enter to edit an APP name or artist. Press Return to save the text. Names stay in the library.\n\n'
-        'Store tone edits before changing slots. Drag a knob up or right to increase it. Use Tab and arrow keys for fine adjustment. Press Enter or Space to operate a switch.',
+    'APP edits the selected library on this device. AMP shows the simulator or connected amplifier. Tap either red display to select a slot. Hold it for three seconds or press Shift + Enter to edit an APP name or artist. Press Return to save the text. Names stay in the library. AMP labels use saved controls from the last bank read. A matching APP slot or local reference can supply a name. A factory match can differ in Volume when the display says so.\n\n'
+        'Store tone edits before changing slots. Drag a knob up or right to increase it. Use Tab and arrow keys for fine adjustment. Levels have 256 steps, so one step can leave the displayed percentage unchanged. Compare locks tone edits while showing the saved values. Double-tap a dial or press Home to set it to its minimum (51 ms for Delay Time). Live edits go to the amp. Press Enter or Space to operate a switch.',
   ),
   const GuideTopic(
     'Bank and preset numbers',
     'Amplifier manual 1.3 · §§2.2–2.4',
-    'There are 32 banks of four sounds. Bank 1 holds presets 1–4 and bank 32 holds 125–128. A, B, C and D select the four slots in order. AMP 24B means the amp reports bank 24, button B (preset 94). The live tone can differ from the stored preset. To store, choose a destination explicitly. A MIDI program change normally recalls a sound. If Store is armed on the amp, a program change can overwrite the destination.',
+    'There are 32 banks of four sounds. Bank 1 holds presets 1–4 and bank 32 holds 125–128. A, B, C and D select the four slots in order. BANK previews a bank and blinks the pending letter until you choose A–D. PRESET steps from the displayed position. Both wrap at the ends. AMP 24B means the amp reports bank 24, button B (preset 94). The live tone can differ from the stored preset. To store, choose a destination explicitly. A MIDI program change normally recalls a sound. If Store is armed on the amp, a program change can overwrite the destination.',
   ),
   const GuideTopic(
     'Channels, gain and boost',
@@ -70,12 +70,12 @@ final _topics = [
   const GuideTopic(
     'FX Access and reverb',
     'Amplifier manual 1.3 · §4',
-    'When FX Access flashes, the front panel channel knobs edit delay and modulation. Reverb remains available in either mode. Moving the app’s Reverb knob above zero turns it on. Turning it fully down switches it off. Tap Reverb to bypass it without losing the level. Raising Reverb also extends the decay. On the amp, turning Reverb, Delay Level or modulation Intensity fully down bypasses that effect.',
+    'When FX Access flashes, the front panel channel knobs edit delay and modulation. Reverb remains available in either mode. Moving Modulation Intensity, Delay Level or Reverb above zero in the editor enables that effect. Turning the level fully down bypasses it. Tap the effect switch to bypass it without moving the knob. Store saves a bypassed effect at zero. On a verified wired connection, the editor rechecks the amp when a physical level change conflicts with the switch indicator. Raising Reverb also extends the decay. On the amp, turning Reverb, Delay Level or modulation Intensity fully down bypasses that effect.',
   ),
   const GuideTopic(
     'Delay and tap tempo',
     'Amplifier manual 1.3 · §§4, 8.3',
-    'Level sets the strength of repeats. Feedback changes how long they continue. Time controls the interval. At 120 BPM a beat lasts 500 ms. The FSM-432 uses the interval between taps when delay is active. The MIDI chart lists 128 steps from 51 to 1360 ms.',
+    'Level sets the strength of repeats. Feedback changes how long they continue. Time sets the interval from 51 to 1360 ms. Turn Time, tap the BPM display to type a tempo, or tap TAP TEMPO at least twice. The editor picks the nearest of 256 positions. At 100 BPM the display reads 600 ms. Changing Time leaves bypass alone.\n\nThe editor averages up to four intervals. A pause of two seconds starts a new series. A change over 25% from the average uses the latest interval immediately. The FSM-432 uses the interval between taps when delay is active. A standard MIDI CC4 has 128 steps.',
   ),
   const GuideTopic(
     'Modulation speed and intensity',
@@ -130,18 +130,25 @@ final _topics = [
     'Store and copy presets',
     'OpenMeister · Saving',
     'In a writable APP library, hold Store for three seconds to save the current slot. To copy elsewhere, tap Store once. This captures the source tone and turns off Live edits. Select APP or AMP, then choose a bank and A–D or a list entry. Tap Store again or edit a knob to cancel the copy.\n\n'
+        'Store saves each bypassed effect at zero. Turn on Modulation, Delay or Reverb before saving to keep its level.\n\n'
         'A hardware Store overwrites the selected slot. It requires a verified wired connection, a verified backup and typed confirmation.',
   ),
   const GuideTopic(
     'Artist libraries and factory presets',
     'OpenMeister · Library',
     'Open Library → Preset catalogue using the music icon. Download an artist bank or choose a saved file. For Factory presets, choose your own bank file. The PDF is a visual reference. Duplicate a protected bank before editing it.\n\n'
-        'Library → Import also accepts .gm40memory libraries, .gm40 text banks, single .gmp presets and complete .syx backups. Select a memory, then tap the red display to choose a named tone. Official iPad re-import remains unverified.',
+        'Library → Import also accepts .gm40memory libraries, .gm40 text banks, single .gmp presets and complete .syx backups. Select a memory, then tap the red display to choose a named tone. To convert a .gm36memory file, choose it with Import and review the Power Soak positions before accepting a separate Deluxe 40 copy. Official iPad re-import remains unverified.',
+  ),
+  const GuideTopic(
+    'Export or delete several memories',
+    'OpenMeister · Library → Select',
+    'Choose memories and tap Export. A single memory saves as a .gm40memory file. Desktop and web bundle several files into a ZIP. Extract it before importing. On iOS and Android, share the files together. Use Export SysEx separately for an exact AMP backup.\n\n'
+        'To delete several memories, select only inactive, writable memories and review the list. Each deletion leaves a protected recovery copy. Duplicate that copy to edit it.',
   ),
   const GuideTopic(
     'Organize libraries and build a set',
     'OpenMeister · Library → Manage',
-    'Choose a source and a destination. Drag a source preset onto a destination slot to replace it. On touch screens, hold before dragging or tap the source and then the destination. Drag within the destination to reorder presets.\n\n'
+    'Drag a source preset to a destination or tap the two slots in order. Confirm before replacing a populated slot. Drag within the destination to reorder presets. Choose Rename to edit the preset name, artist credit or both.\n\n'
         'Undo affects the current destination. Save reviews existing destinations. Save As creates a separate copy of the current draft and includes other pending destinations. Discard abandons pending edits. A partially completed save can leave earlier destinations on disk.',
   ),
   const GuideTopic(
@@ -171,7 +178,7 @@ final _topics = [
   const GuideTopic(
     'Amplifier setup and output power',
     'OpenMeister · Wired MIDI beta',
-    'APP MIDI channel, APP Omni mode and Reset APP defaults affect local options only. Edit amplifier settings reads the AMP. Review the channel or Omni change and type SETTINGS. OpenMeister rechecks the configuration before sending and reads it back afterward.\n\n'
+    'Reset APP defaults affects local options only. To see the amplifier defaults, choose Edit amplifier settings, then Review amp defaults. Channel 1 with Omni on, Global EQ off and Global Power Soak off each have their own review. Choose one and confirm it to send the change. OpenMeister reads the settings again before and after sending.\n\n'
         'On a verified wired connection, tap a global mode to review it separately. Global Power Soak requires a confirmed speaker cabinet. To change the output level, tap a wattage or choose Set amplifier Power Soak. Verify the cabinet and Store light, then type POWER to confirm. Speaker Off is available without a cabinet. The jack indicator cannot tell whether the far end is connected.',
   ),
   const GuideTopic(

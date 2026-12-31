@@ -4,7 +4,14 @@
 
 ## Apple hosts
 
-The [iOS scene delegate](../ios/Runner/SceneDelegate.swift) handles both initial connection URLs and later opens. The [macOS application delegate](../macos/Runner/AppDelegate.swift) receives document URLs from Finder. Both reference the same [Swift receiver](../apple/MemoryDocuments.swift). The Deluxe 40 hosts register as alternate viewers of the imported type `org.openhkamp.openmeister40.gm40memory`, mapped to the filename extension `.gm40memory`. These declarations are local to the project. The official apps’ identifiers for these file types remain unverified.
+The [iOS scene delegate](../ios/Runner/SceneDelegate.swift) handles both initial connection URLs and later opens. The [macOS application delegate](../macos/Runner/AppDelegate.swift) receives document URLs from Finder. Both reference the same [Swift receiver](../apple/MemoryDocuments.swift).
+
+GM40Remote 1.1.1 (build 25022702) declares `.gm40memory` as
+`com.de.synergetik.GM40Remote.gm40memory` with MIME type
+`application/gm40remote` in its installed `Info.plist`. OpenMeister imports
+that type as an alternate viewer on both Apple platforms. It supplies the
+same MIME type when sharing a memory archive. This metadata check does
+not establish delivery to the official app or successful re-import.
 
 The receiver accepts local file URLs only, uses temporary security-scoped access when granted, and reads the file on a worker queue. iOS requests a copy instead of editing files in place. This supports the system’s Open In mechanism for documents. There is no general share extension. If a provider advertises only an unrelated type, use Library → Import. On Apple hosts use the same picker to import a raw SysEx bank.
 
@@ -39,7 +46,14 @@ The in-app picker remains available.
 
 ## Other hosts
 
-Android handles VIEW and SEND content URIs. [Linux](linux.md) accepts local files through the GTK runner. These hosts accept a Deluxe 40 memory or a complete Deluxe 40 SysEx bank. Availability in the Android chooser depends on the provider’s MIME type. On the web, use the in-app file picker. The picker can also open text banks and individual presets on all targets.
+Android handles VIEW and SEND content URIs, accepting both
+`application/gm40remote` and the earlier `application/x-gm40memory`.
+Availability in the Android chooser depends on the provider’s MIME type.
+[Linux](linux.md) keeps `application/x-gm40memory` and declares
+`application/gm40remote` as an alias. The GTK runner accepts local files.
+Both hosts accept a Deluxe 40 memory or a complete Deluxe 40 SysEx bank.
+On the web, use the in-app file picker. The picker can also open text banks
+and individual presets on all targets.
 
 ## Native bridge contract
 

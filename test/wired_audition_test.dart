@@ -4,6 +4,7 @@ library;
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openmeister40/amp/parameters.dart';
 import 'package:openmeister40/midi/transport.dart';
 import 'package:openmeister40/protocol/sysex.dart';
 import 'package:openmeister40/session/simulated_amp.dart';
@@ -101,13 +102,12 @@ void main() {
         peer.writes.clear();
         await tester.tap(find.text('REVERT'));
         await tester.pumpAndSettle();
-        expect(peer.sent, [
-          [0xb0, 29, 38],
-        ]);
+        expect(peer.sent, [GmSysex.writeParameter(29, 76)]);
         expect(studio.amp.values[21], 12);
         await tester.tap(find.text('REDO'));
         await tester.pumpAndSettle();
-        expect(peer.sent.last, [0xb0, 29, 81]);
+        // CC81 maps to native step 163 in the synthetic peer.
+        expect(peer.sent.last, GmSysex.writeParameter(29, 163));
         expect(peer.sent, hasLength(2));
         final pending = studio.amp.toneRevert!;
         studio.amp.disableLive();
@@ -123,61 +123,65 @@ void main() {
     },
   );
 
-  testWidgets(
-    'Reverb knob enables a bypassed effect once without MIDI feedback',
-    (tester) async {
-      final dir = Directory.systemTemp.createTempSync('wired-reverb-');
-      addTearDown(() => dir.deleteSync(recursive: true));
-      final catalog = Catalog(root: dir);
-      await tester.runAsync(catalog.open);
-      final peer = _Peer();
-      final midi = MidiTransport(driver: peer);
-      final studio = Workstation(catalog, midi, root: dir);
-      await tester.pumpWidget(MaterialApp(home: Remote(studio: studio)));
-      try {
-        await midi.refresh();
-        await midi.connect('A', 'A');
-        await tester.pumpAndSettle();
-        studio.enableLive();
-        peer.writes.clear();
-        peer.emit(peer.model.exchange([0xb0, 54, 0]));
-        peer.emit(peer.model.exchange([0xb0, 29, 40]));
-        await tester.pumpAndSettle();
-        expect(peer.sent, isEmpty);
-        expect(studio.values[54], 0);
-        final knob = tester.widget<AmpEditor>(find.byType(AmpEditor)).onChange;
-        knob(29, 41);
-        knob(29, 42);
-        await tester.pumpAndSettle();
-        expect(peer.sent, [
-          [0xb0, 29, 41],
-          [0xb0, 54, 127],
-          [0xb0, 29, 42],
-        ]);
-        expect(studio.values[54], 127);
-        peer.writes.clear();
-        await tester.tap(find.text('REVERT'));
-        await tester.pumpAndSettle();
-        expect(peer.sent, [
-          [0xb0, 29, 40],
-          [0xb0, 54, 0],
-        ]);
-        expect(studio.values[54], 0);
-        await tester.tap(find.text('REDO'));
-        await tester.pumpAndSettle();
-        expect(studio.values[54], 127);
-        knob(29, 0);
-        await tester.pumpAndSettle();
-        expect(peer.sent.last, [0xb0, 54, 0]);
-        expect(studio.values[54], 0);
-      } finally {
-        await tester.pumpWidget(const SizedBox());
-        catalog.dispose();
-        await peer.sources.close();
-        await peer.setup.close();
-      }
-    },
-  );
+  for (final (level, toggle) in [(1, 52), (28, 53), (29, 54)]) {
+    testWidgets(
+      'Level $level knob enables a bypassed effect once without MIDI feedback',
+      (tester) async {
+        final dir = Directory.systemTemp.createTempSync('wired-reverb-');
+        addTearDown(() => dir.deleteSync(recursive: true));
+        final catalog = Catalog(root: dir);
+        await tester.runAsync(catalog.open);
+        final peer = _Peer();
+        final midi = MidiTransport(driver: peer);
+        final studio = Workstation(catalog, midi, root: dir);
+        await tester.pumpWidget(MaterialApp(home: Remote(studio: studio)));
+        try {
+          await midi.refresh();
+          await midi.connect('A', 'A');
+          await tester.pumpAndSettle();
+          studio.enableLive();
+          peer.writes.clear();
+          peer.emit(peer.model.exchange([0xb0, toggle, 0]));
+          peer.emit(peer.model.exchange([0xb0, level, 40]));
+          await tester.pumpAndSettle();
+          expect(peer.sent, isEmpty);
+          expect(studio.values[toggle], 0);
+          final knob = tester
+              .widget<AmpEditor>(find.byType(AmpEditor))
+              .onChange;
+          knob(level, 41);
+          knob(level, 42);
+          await tester.pumpAndSettle();
+          expect(peer.sent, [
+            [0xb0, level, 41],
+            [0xb0, toggle, 127],
+            [0xb0, level, 42],
+          ]);
+          expect(studio.values[toggle], 127);
+          peer.writes.clear();
+          await tester.tap(find.text('REVERT'));
+          await tester.pumpAndSettle();
+          expect(peer.sent, [
+            GmSysex.writeParameter(level, 80),
+            [0xb0, toggle, 0],
+          ]);
+          expect(studio.values[toggle], 0);
+          await tester.tap(find.text('REDO'));
+          await tester.pumpAndSettle();
+          expect(studio.values[toggle], 127);
+          knob(level, 0);
+          await tester.pumpAndSettle();
+          expect(peer.sent.last, [0xb0, toggle, 0]);
+          expect(studio.values[toggle], 0);
+        } finally {
+          await tester.pumpWidget(const SizedBox());
+          catalog.dispose();
+          await peer.sources.close();
+          await peer.setup.close();
+        }
+      },
+    );
+  }
 
   for (final result in _Result.values) {
     testWidgets('Wired APP audition confirmation • ${result.name}', (
@@ -209,6 +213,7 @@ void main() {
         }.entries) {
           studio.edit(edit.key, edit.value);
         }
+        studio.editDelayTime(107);
         final tone = Map.of(studio.app.values);
         expect(studio.hardware, isFalse);
         expect(studio.amp.live, isFalse);
@@ -278,12 +283,19 @@ void main() {
           ];
           expect(peer.sent, [
             GmSysex.requestConfig(),
-            for (final cc in order) [0xb0, cc, cc == 12 ? 116 : tone[cc]!],
+            for (final cc in order)
+              if (cc == 4)
+                GmSysex.writeParameter(4, 107)
+              else if (nativeLevelFields.contains(cc))
+                GmSysex.writeParameter(cc, studio.app.rawValues[cc]!)
+              else
+                [0xb0, cc, cc == 12 ? 116 : tone[cc]!],
             GmSysex.requestEditBuffer(),
             GmIdentity.request(),
           ]);
           expect(studio.hardware, isTrue);
           expect(studio.amp.values[29], 34);
+          expect(studio.amp.rawValues[4], 107);
           expect(studio.amp.panelCurrent, isTrue);
           expect(studio.amp.live, isFalse);
           expect(midi.verifiedIdentity?.firmware, 'TEST');

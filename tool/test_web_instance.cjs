@@ -94,13 +94,54 @@ async function adjustOfflineDial(page) {
   const before = await dial.getAttribute('aria-valuetext');
   assert.ok(before);
   await dial.hover();
-  await page.mouse.wheel(0, 140);
+  // New APP slots start with Reverb at its minimum.
+  await page.mouse.wheel(0, -140);
   await page.waitForFunction(old => {
     const dial = document.querySelector('[role="slider"][aria-label="Reverb level"]');
     const value = dial?.getAttribute('aria-valuetext');
     return value && value !== old;
   }, before);
   return dial.getAttribute('aria-valuetext');
+}
+
+async function checkLibraryDownload(page) {
+  const control = name => page.getByRole('button', { name, exact: true });
+  await control('Library').click();
+  await control('New memory').click();
+  await control('Save').click();
+  await control('Select').click();
+  const rows = page.getByRole('checkbox');
+  await rows.nth(1).waitFor();
+  await rows.first().click();
+  await rows.nth(1).click();
+  const [zip] = await Promise.all([page.waitForEvent('download'), control('Export').click()]);
+  assert.equal(zip.suggestedFilename(), 'OpenMeister40 - 2 memories.zip');
+  assert.equal(await zip.failure(), null);
+  const bytes = fs.readFileSync(await zip.path());
+  assert.equal(bytes.readUInt32LE(0), 0x04034b50);
+  assert.equal(bytes.readUInt32LE(bytes.length - 22), 0x06054b50);
+  assert.equal(bytes.readUInt16LE(bytes.length - 12), 2);
+  // A synthetic bank with nonzero reserved bytes must survive a download
+  // as an exact report. No MIDI port or personal library is involved.
+  const report = Buffer.alloc(4108);
+  report.set([0xf0, 0, 0x20, 0x44, 0, 0x10, 0, 10, 0, 0x41]);
+  for (let i = 0; i < 128; i++) {
+    report[10 + 32 * i + 1] = i;
+    report[10 + 32 * i + 26] = 127 - i;
+  }
+  report[4106] = report.subarray(0, 4106).reduce((sum, byte) => sum ^ byte, 0) & 127;
+  report[4107] = 0xf7;
+  const [pick] = await Promise.all([page.waitForEvent('filechooser'), control('Import').click()]);
+  await pick.setFiles({ name: 'RoundTrip.syx', mimeType: 'application/octet-stream', buffer: report });
+  const row = page.getByRole('button', { name: /Drag to reorder RoundTrip/ });
+  await row.getByRole('button', { name: 'Show menu' }).click();
+  const [raw] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('menuitem', { name: 'Export SysEx' }).click(),
+  ]);
+  assert.equal(raw.suggestedFilename(), 'RoundTrip.syx');
+  assert.deepEqual(fs.readFileSync(await raw.path()), report);
+  console.log('Library downloaded a two-memory ZIP and an exact 4,108-byte SysEx report.');
 }
 
 // Use an isolated profile and a local, self-contained Flutter build. Check the
@@ -169,7 +210,20 @@ async function checkBuiltEditor(browser) {
     await page.waitForFunction(() => visualViewport.width >= 1024);
     assert.equal(await dial.getAttribute('aria-valuetext'), before);
     await adjustOfflineDial(page);
-    console.log('Built web editor kept one 1024x810 surface through 72 resizes and passed wheel checks.');
+    // Intercept the destination before opening it. No request reaches GitHub.
+    const issues = 'https://github.com/OpenHKAmps/OpenMeister40/issues/new/choose';
+    await context.route(issues, route => route.fulfill({ contentType: 'text/html', body: 'Issue chooser' }));
+    await page.getByRole('button', { name: 'Info', exact: true }).click();
+    const feedback = page.getByRole('button', { name: /Feedback/ });
+    const [tab] = await Promise.all([context.waitForEvent('page'), feedback.click()]);
+    await tab.waitForURL(issues);
+    assert.equal(await tab.evaluate(() => window.opener), null);
+    await tab.close();
+    assert.equal(page.url(), base.href);
+    await feedback.waitFor({ state: 'visible' });
+    console.log('Built web editor passed resize, wheel and Feedback tab checks.');
+    await page.keyboard.press('Escape');
+    await checkLibraryDownload(page);
   } finally {
     await context.close();
   }

@@ -389,6 +389,149 @@ void main() {
       await open();
     }
 
+    Future<void> verifyWithClock(WidgetTester tester) async {
+      driver.onWrite = (bytes) =>
+          receive(GmIdentity.isRequest(bytes) ? _reply : _panel);
+      await route.send(_read);
+      await tester.pump();
+      driver.onWrite = null;
+      expect(route.verifiedIdentity?.firmware, '1.16');
+    }
+
+    testWidgets('stalled output revokes Live before releasing queued edits', (
+      tester,
+    ) async {
+      await subscribeWithClock();
+      await verifyWithClock(tester);
+      driver.writes.clear();
+      final blocked = Completer<void>();
+      driver.onWrite = (_) => blocked.future;
+      final live = route.beginLive(channel: 1);
+      const edit = [0xb0, 29, 12];
+      final handoff = expectLater(
+        live.send(edit),
+        throwsA(isA<TimeoutException>()),
+      );
+      final delay = expectLater(live.sendDelayTime(107), throwsStateError);
+      final level = expectLater(live.send([0xb0, 29, 13]), throwsStateError);
+      await tester.pump(const Duration(milliseconds: 7999));
+      expect(route.canProbe, isFalse);
+      expect(live.active, isTrue);
+      expect(driver.writes.single.bytes, edit);
+      await tester.pump(const Duration(milliseconds: 1));
+      await Future.wait([handoff, delay, level]);
+      expect(route.connected, isFalse);
+      expect(route.verifiedIdentity, isNull);
+      expect(route.error, contains('MIDI output timed out'));
+      expect(live.active, isFalse);
+      expect(driver.writes.single.bytes, edit);
+
+      // The normal recovery timer reopens the route only. The driver's
+      // original completion cannot account for a send on this new route.
+      driver.onWrite = null;
+      await tester.pump(const Duration(seconds: 5));
+      expect(route.connected, isTrue);
+      expect(route.allowsLive, isFalse);
+      expect(driver.writes.single.bytes, edit);
+      await verifyWithClock(tester);
+      final fresh = route.beginLive(channel: 1);
+      final before = route.counts.value;
+      blocked.complete();
+      await tester.pump();
+      expect(route.counts.value, before);
+      expect(route.canProbe, isTrue);
+      expect(fresh.active, isTrue);
+      await fresh.send([0xb0, 29, 14]);
+      expect(driver.writes.map((w) => w.bytes), [
+        edit,
+        _read,
+        _query,
+        [0xb0, 29, 14],
+      ]);
+    });
+
+    testWidgets('a retired driver timeout cannot disconnect the replacement', (
+      tester,
+    ) async {
+      await subscribeWithClock();
+      await verifyWithClock(tester);
+      final blocked = Completer<void>();
+      driver.onWrite = (_) => blocked.future;
+      final live = route.beginLive(channel: 1);
+      final handoff = expectLater(
+        live.sendDelayTime(42),
+        throwsA(isA<TimeoutException>()),
+      );
+      final queued = expectLater(live.send([0xb0, 29, 13]), throwsStateError);
+      await route.disconnect();
+      await open();
+      await verifyWithClock(tester);
+      final replacement = route.beginLive(channel: 1);
+      final revision = route.routeRevision;
+      await tester.pump(const Duration(seconds: 8));
+      await Future.wait([handoff, queued]);
+      blocked.completeError(StateError('Late driver failure'));
+      await tester.pump();
+      expect(route.routeRevision, revision);
+      expect(route.connected, isTrue);
+      expect(route.retryProgress.value, isNull);
+      expect(replacement.active, isTrue);
+      expect(driver.writes.map((w) => w.bytes), [
+        _read,
+        _query,
+        GmSysex.writeParameter(4, 42),
+        _read,
+        _query,
+      ]);
+    });
+
+    testWidgets('a long DIN bank reply may precede the completed handoff', (
+      tester,
+    ) async {
+      await subscribeWithClock();
+      await verifyWithClock(tester);
+      final record = GmPreset.fromBytes(List.filled(32, 0));
+      final bank = GmSysex.reportBank(List.filled(128, record));
+      expect(bank, hasLength(4108));
+      final received = route.messages.first;
+      driver.onWrite = (bytes) async {
+        expect(bytes, GmSysex.requestBank());
+        // 4,108 bytes at 31,250 baud, ten bits per byte (rounded up).
+        await Future<void>.delayed(const Duration(milliseconds: 1315));
+        receive(bank);
+        await Future<void>.delayed(const Duration(seconds: 1));
+      };
+      final read = route.send(GmSysex.requestBank());
+      await tester.pump(const Duration(milliseconds: 1315));
+      expect(await received, bank);
+      expect(route.canProbe, isFalse);
+      await tester.pump(const Duration(seconds: 1));
+      await read;
+      expect(route.canProbe, isTrue);
+      expect(route.verifiedIdentity, isNotNull);
+    });
+
+    testWidgets('slow successful edits each have their own handoff deadline', (
+      tester,
+    ) async {
+      await subscribeWithClock();
+      await verifyWithClock(tester);
+      driver.writes.clear();
+      final live = route.beginLive(channel: 1);
+      const first = [0xb0, 29, 12];
+      const second = [0xb0, 29, 13];
+      const work = Duration(seconds: 5);
+      driver.onWrite = (_) => Future<void>.delayed(work);
+      final edits = Future.wait([live.send(first), live.send(second)]);
+      expect(driver.writes.single.bytes, first);
+      await tester.pump(work);
+      expect(driver.writes.map((w) => w.bytes), [first, second]);
+      await tester.pump(work);
+      await edits;
+      expect(route.canProbe, isTrue);
+      expect(live.active, isTrue);
+    });
+
     testWidgets('stale scan cannot restore eligibility after hotplug', (
       tester,
     ) async {
@@ -801,6 +944,96 @@ void main() {
       await verify();
       await settings();
       expect(route.allowsPower, isTrue);
+    });
+
+    test(
+      'only eleven level fields can use the dedicated native grant',
+      () async {
+        await verify();
+        await settings();
+        driver.writes.clear();
+        const fields = {1, 21, 22, 23, 24, 25, 27, 28, 29, 56, 57};
+        for (var field = -1; field <= 128; field++) {
+          final grant = route.beginLive(channel: 1);
+          if (!fields.contains(field)) {
+            await expectLater(
+              grant.sendNativeLevel(field, 1),
+              throwsStateError,
+            );
+            expect(grant.active, isFalse);
+            continue;
+          }
+          for (final code in [0, 1, 127, 128, 254, 255]) {
+            await grant.sendNativeLevel(field, code);
+            final sent = driver.writes.last;
+            expect(sent.id, 'A');
+            expect(sent.bytes, GmSysex.writeParameter(field, code));
+            expect(() => sent.bytes[10] = 30, throwsUnsupportedError);
+          }
+        }
+        expect(driver.writes, hasLength(fields.length * 6));
+      },
+    );
+
+    test(
+      'level validation cannot grant raw SysEx or bypass the controller subset',
+      () async {
+        await verify();
+        driver.writes.clear();
+        final subset = {29};
+        final grant = route.beginLive(channel: 1, controllers: subset);
+        subset.add(56);
+        for (final code in [-1, 256]) {
+          await expectLater(grant.sendNativeLevel(29, code), throwsRangeError);
+        }
+        await expectLater(grant.sendNativeLevel(56, 1), throwsStateError);
+        expect(grant.active, isFalse);
+        final raw = GmSysex.writeParameter(29, 1);
+        await expectLater(route.send(raw), throwsStateError);
+        await expectLater(
+          route.beginLive(channel: 1).send(raw),
+          throwsStateError,
+        );
+        expect(driver.writes, isEmpty);
+      },
+    );
+
+    test(
+      'a receiver change retires queued native levels before handoff',
+      () async {
+        await verify();
+        await settings();
+        driver.writes.clear();
+        final block = Completer<void>();
+        driver.onWrite = (_) => block.future;
+        final grant = route.beginLive(channel: 1);
+        final first = expectLater(
+          grant.sendNativeLevel(29, 1),
+          throwsStateError,
+        );
+        final queued = expectLater(
+          grant.sendNativeLevel(57, 255),
+          throwsStateError,
+        );
+        receive(GmSysex.reportConfig([1, 0, 0, 1]));
+        expect(grant.active, isFalse);
+        receive(GmSysex.reportConfig(plugged));
+        block.complete();
+        await Future.wait([first, queued]);
+        expect(driver.writes.single.bytes, GmSysex.writeParameter(29, 1));
+      },
+    );
+
+    test('a rehearsal Live grant cannot authorize native levels', () async {
+      await route.disconnect();
+      final rehearsal = MidiTransport.rehearsal(driver: driver);
+      addTearDown(rehearsal.dispose);
+      await rehearsal.refresh();
+      await rehearsal.connect('A', 'A');
+      final grant = rehearsal.beginLive(channel: 1, allowWireless: true);
+      await expectLater(grant.sendNativeLevel(29, 50), throwsStateError);
+      expect(grant.active, isFalse);
+      expect(driver.writes, isEmpty);
     });
 
     test('Receiver mismatch revokes Live and drops queued controls', () async {

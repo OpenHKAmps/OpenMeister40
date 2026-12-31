@@ -50,6 +50,25 @@ void main() {
   });
 
   for (final (level, cc, mask) in [(1, 52, 2), (28, 53, 4), (29, 54, 8)]) {
+    test(
+      'Store uses the full bypass flags and explicit CC$cc, never compact hints',
+      () {
+        panel({level: 177});
+        final original = amp.rawValues;
+        amp.receive(GmSysex.reportConfig([0, 14]));
+        expect(amp.values[cc], 0);
+        expect(amp.storeValues, original);
+        config(mask);
+        expect(amp.storeValues, {...original, level: 0});
+        amp.receive([0xb0, cc, 127]);
+        expect(amp.storeValues, original);
+        config(0);
+        amp.receive([0xb0, cc, 0]);
+        expect(amp.storeValues, {...original, level: 0});
+        expect(amp.rawValues, original);
+      },
+    );
+
     test('CC$cc uses native level when no switch evidence exists', () {
       panel({level: 0});
       config(0);

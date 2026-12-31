@@ -6,7 +6,7 @@
 
 | Action | Offline | Simulator | Physical, initial | Physical, live enabled |
 | --- | --- | --- | --- | --- |
-| Edit a parameter | Local draft | CC to model | Local draft | Listed CCs only, others local |
+| Edit a parameter | Local draft | CC, native level or Delay Time to model | Local draft | Listed controls only, others local |
 | Select a slot | Local selection | Program change to model | Preview snapshot if available | Preview snapshot if available |
 | Load a preset | Local draft | Model buffer | Local draft | Local draft |
 | Store or restore through session | Refused | Model bank | Refused | Refused |
@@ -18,9 +18,11 @@ The table describes direct session controls. The APP catalog and confirmed bank 
 
 Every physical route starts with monitoring and reads. All platforms use the same [duplex MIDI requirements](midi.md#verified-wired-controls). The [transport](../lib/midi/transport.dart) requires a solicited panel and [matching GM40 identity](protocol.md#identity-and-route-qualification). A startup port notification can trigger one fresh check after discovery settles. After identification and startup reads, an idle session requests missing settings once per connection. A timeout leaves the tone available and permits manual retry. A matching model cannot authenticate the physical device. Split ports and recognized wireless links remain read-only for physical GM40 operation.
 
-Live covers [21 CCs](../lib/midi/live_controllers.dart). It requires explicit opt-in, a current panel, an idle session and no observed armed Store. A full settings report with AMP Omni off and a different receive channel blocks or revokes Live. A tone refresh or compact report cannot lift a known mismatch. This check also applies to mute and pedal commands just before sending. Recall and Power Soak require positive receiver confirmation.
+Live covers [21 controls](../lib/midi/live_controllers.dart). [Eleven levels](protocol.md#native-levels) and [Delay Time](protocol.md#native-delay-time) use 256-step native writes, including Revert, Redo and APP Audition. The remaining controls use CCs. Live requires explicit opt-in, a current panel, an idle session and no observed armed Store. A full settings report with AMP Omni off and a different receive channel blocks or revokes Live. A tone refresh or compact report cannot lift a known mismatch. This check also applies to mute and pedal commands just before sending. Recall and Power Soak require positive receiver confirmation.
 
 CC7, 9 and 20 have separate confirmation paths. CC30 and Program Change each need separate review and panel readback. Neither is a Live edit. Global EQ and Global Power Soak each require a separate [settings review](device-controls.md#sound-and-settings). Volume can change even without a power command. The [guarded transfer workflow](protocol.md#asynchronous-store-and-restore) handles approved stored-slot operations independently of Live and rejects changes to destination power or opaque bits.
+
+Each native driver write has an eight-second deadline once it reaches the front of the queue. An expired handoff retires the route and cancels queued output. Already delivered bytes may have taken effect. If Live ends with edits still in flight, the editor discards their optimistic status and requires another panel read. Store cannot capture a pending edit.
 
 An outbound error, disconnection, route change, APP MIDI channel or Omni change, incoming Program Change, local or physical Store arming, slot preview or loading a local preset revokes Live. Switching between APP and AMP also turns Live off. The absence of an arm indication does not establish that Store is off. Wired measurements describe supervised command tests on one GM40 reporting firmware 1.16. No general hardware validation of a distributed binary is implied.
 
@@ -28,7 +30,7 @@ An outbound error, disconnection, route change, APP MIDI channel or Omni change,
 
 Enabling Live returns the controls to the last observed amp values. It sends no Monitor edits. Save a draft to APP first if you want to keep it. Preview keeps incoming knob reports separate from the stored tone while still tracking pedals, mute, Store and program announcements.
 
-Review **Revert** before applying it. Returning to the original amp channel can require restoring edits cached on that channel, even when the current channel shows the same value. Changing channels alone does not include global Resonance or Presence in Revert. In Live, Revert and Redo send control changes. They can stop partway if the route or EQ mode changes.
+Review **Revert** before applying it. Returning to the original amp channel can require restoring edits cached on that channel, even when the current channel shows the same value. Changing channels alone does not include global Resonance or Presence in Revert. In Live, Revert and Redo use the same native or CC path as the original edit. They can stop partway if the route or EQ mode changes.
 
 ### External program changes
 
@@ -54,25 +56,27 @@ Manual §8.3 describes automatic release. In a wired experiment the mute bit rem
 
 One wired Deluxe 40 reported a Reverb level sweep without a bypass message. The reported Reverb knob check produced 19 command `0x04` reports for parameter 29, ending at native value 42 after starting at zero. No separate switch report accompanied that sweep. In both four-byte configuration payloads byte 1 was zero. Byte 3 bit 1 changed, consistent with the candidate modified flag. This observation establishes a level change only. It does not establish the audible result or validate the bypass flags.
 
-Moving the editor’s Reverb knob to a nonzero level enables Reverb, even after an explicit bypass. Moving it to zero switches it off. With Live enabled, the editor sends the level first and adds CC54 only when the switch needs to change. The Reverb button still toggles bypass without moving the knob. This is an editor choice. Incoming hardware reports never trigger a control write.
+Moving Modulation Intensity, Delay Level or Reverb to a nonzero level in the editor enables the effect. Moving it to zero switches it off. Live sends the level first, then the paired switch only when needed. Switches can bypass effects without moving their knobs. Incoming hardware reports never trigger a control write. [Wired tests on firmware 1.16](verification.md#wired-effect-bypass) showed that a level CC alone left bypass set for all three effects. The paired editor commands cleared it.
 
-On a verified wired route, a native Reverb level report can disagree with a previous switch indication. After 250 ms without another such report, the editor waits for any pending settings read to finish and requests fresh status for the latest position. Fresh four-byte status supersedes the older switch for Reverb only. A newer switch, route change or Store cancels the check. The indicator stays off if bypass is still set or the native level is zero. The debounce interval is an editor choice.
+On a verified wired route, a native level report can disagree with an earlier switch indication. After 250 ms of quiet, the editor waits for any pending settings read and requests one status report for all affected effects. A fresh four-byte reply supersedes older switches for those effects only. A newer switch cancels its own check. A route change or Store cancels the batch. The delay is an editor choice.
 
 The editor uses three distinct kinds of information during monitoring.
 
 | Evidence | Display rule |
 | --- | --- |
-| Direct switch input or local choice | Preserve the latest switch through level changes and panel refreshes unless the Reverb status check resolves it. An enabled switch can coexist with a level of zero. Fresh full status can correct an Audition switch that received no feedback. |
+| Direct switch input or local choice | Preserve the latest switch through level changes and panel refreshes unless the corresponding status check resolves it. An enabled switch can coexist with a level of zero. Fresh full status can correct an Audition switch that received no feedback. |
 | Configuration mute | In the absence of a direct switch, a set mute flag suppresses the indicator. Clearing it returns to level inference. The [four-byte masks](settings.md#exact-field-limits) were isolated on a wired GM40. The compact mapping remains provisional. |
 | Level alone | Infer off at minimum and on above minimum. The level and switch pairs are modulation 1/52, delay 28/53 and reverb 29/54. Native value 1 projects to CC 0, so inference uses the native value. |
 
 A program recall or route reset discards prior effect switch and bypass evidence. A stored preset has levels only. Offline APP drafts keep independent switch selections for Audition. The session exposes the display basis through `effectIndicatorSource` and the native level through `rawValues`. Updating an indicator sends no command and never unmutes the amplifier.
 
+[Store](commands.md#store-and-recovery-boundaries) uses explicit switches first, then mute flags from a full settings report. A provisional compact flag can suppress an indicator but cannot erase a level. The editor never projects Global Mute into the preset.
+
 [Regression tests](../test/session_effects_test.dart) exercise synthetic reports with the same count and endpoints as the knob check. The intermediate test values are synthetic, including native value 1. The tests also check explicit toggles, configuration mute flags, route changes and silent monitoring with a fake Live sender.
 
 ## Wired Reverb feedback
 
-One supervised wired test used the production Live path to send channel 1 CC29 value 20 (`B0 1D 14` in hexadecimal). A matching CC returned 11.854 ms after transmission and a parameter 29 report with native value 40 arrived at 117.763 ms. A separate diagnostic SysEx change restored native 42 and panel readback matched. These host intervals describe one exchange. The CC echo alone cannot confirm the amp’s native state. The diagnostic return is separate from Live and is never an automatic retry or rollback.
+An earlier supervised wired test used the CC Live path to send channel 1 CC29 value 20 (`B0 1D 14` in hexadecimal). A matching CC returned 11.854 ms after transmission and a parameter 29 report with native value 40 arrived at 117.763 ms. A separate diagnostic SysEx change restored native 42 and panel readback matched. These host intervals describe one exchange. The CC echo alone cannot confirm the amp’s native state. The diagnostic return is separate from Live and is never an automatic retry or rollback.
 
 [Live feedback tests](../test/live_feedback_test.dart) reproduce the relative timing with a virtual clock and fake driver, including duplicate echoes, delayed low-bit corrections and loss of the wired port. Matching seven-bit feedback preserves all 256 native values in the synthetic sweep.
 
@@ -111,7 +115,7 @@ All 13 libraries passed, covering 1,664 slots. This establishes internal consist
 
 **Audition APP slot** in Global Settings loads the APP edit buffer directly into the simulator. On a physical connection it requires Live and separate confirmation because it can change volume. The editor reads full settings, sends channel first and effects levels before bypass switches, then requests the edit buffer and turns Live off. It sends no Power Soak, mute, program change or preset write. Before each Presence or Resonance change the app checks that EQ is still local.
 
-With global EQ indicated, a supervised wired 19-control sequence omitted CC24 and CC25. The [offline analyzer](../tool/analyze_setup.dart) checks 19 echoes, 11 native reports and two matching panel reads. Mid and Treble low bits changed alongside Reverb. Separate diagnostic restores returned all three fields to baseline. This does not validate the 21-control local-EQ variant. A partial audition can leave a partially changed sound. Never replay it automatically.
+With global EQ indicated, an earlier wired 19-control CC sequence omitted CC24 and CC25. The [offline analyzer](../tool/analyze_setup.dart) checks 19 echoes, 11 native reports and two matching panel reads. Mid and Treble low bits changed alongside Reverb. Separate diagnostic restores returned all three fields to baseline. The 21-control local-EQ variant still needs hardware checks. The updated native Audition sequence has [simulated coverage](../test/wired_audition_test.dart) only. A partial audition can leave a partially changed sound. Never replay it automatically.
 
 On reconnect, Compare uses the last explicit AMP backup for that port pair. An imported file or a backup made during transfer review cannot replace that reference. Verify the connected unit because ports can be reused. For a changed slot, hold Store with Compare on to review restoring the earlier sound. A physical Store still needs a separate typed confirmation. With Compare off, you can copy the stored AMP tone into APP. See [audition tests](../test/audition_test.dart) and [workstation tests](../test/workstation_test.dart).
 

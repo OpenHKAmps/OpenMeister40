@@ -5,6 +5,7 @@ library;
 
 import 'dart:typed_data';
 
+import '../amp/parameters.dart' show delayCodeForMs, delayMsForCode;
 import 'binary_plist.dart';
 
 const _invalid = FormatException(
@@ -30,6 +31,37 @@ typedef _Fields = Map<String, Object>;
 /// Library-only strings and original archive precision travel with each slot.
 /// Editing a single knob must not quantize all the others to MIDI CC precision.
 class ArchivePreset {
+  /// GM40Remote initializes a blank slot in percentage space. Reconstructing
+  /// it from native step 127 would replace exact 50.0 with about 49.804.
+  factory ArchivePreset.empty() {
+    const fields = <String, Object>{
+      'version': 1,
+      'presetBank': 127,
+      'gain': PlistReal(50),
+      'volume': PlistReal(50),
+      'bass': PlistReal(50),
+      'mid': PlistReal(50),
+      'treble': PlistReal(50),
+      'presence': PlistReal(50),
+      'resonance': PlistReal(50),
+      'reverbLevel': PlistReal(0),
+      'delayLevel': PlistReal(0),
+      'delayFeedback': PlistReal(0),
+      'delayTime': PlistReal(51),
+      'modIntensity': PlistReal(0),
+      'modType': 0,
+      'modRate': PlistReal(0),
+      'soundChannel': 0,
+      'speakerOff': true,
+      'speakerPower': 0,
+      'fxLoop': false,
+      'boost': false,
+      'noiseGate': false,
+    };
+    _validate(fields);
+    return ArchivePreset._(null, null, fields);
+  }
+
   factory ArchivePreset.fromSysex(
     Map<int, int> raw, {
     String? name,
@@ -44,6 +76,23 @@ class ArchivePreset {
   final String? author;
   final _Fields _fields;
   late final Map<int, int> _raw = Map.unmodifiable(_rawFromFields(_fields));
+
+  static final _emptyFields = ArchivePreset.empty()._fields;
+
+  /// A replacement may skip confirmation only for an unlabelled, exact
+  /// default slot. Native bytes alone can hide fractional archive edits.
+  bool get isEmptyPreset {
+    if (name?.isNotEmpty == true || author?.isNotEmpty == true) return false;
+    for (final entry in _emptyFields.entries) {
+      final value = _fields[entry.key];
+      if (entry.value case PlistReal(value: final expected)) {
+        if (_number(value) != expected) return false;
+      } else if (value != entry.value) {
+        return false;
+      }
+    }
+    return true;
+  }
 
   /// Preserve exact archive fields when constructing a model-typed slot.
   ArchivePreset.fromSlot(ArchivePreset source)
@@ -90,7 +139,7 @@ class ArchivePreset {
       for (final entry in _levels.entries)
         entry.value: PlistReal(raw[entry.key]! * 100 / 255),
       for (final entry in _switches.entries) entry.value: raw[entry.key]! >= 64,
-      'delayTime': PlistReal(51 + raw[4]! * 1309 / 255),
+      'delayTime': PlistReal(delayMsForCode(raw[4]!)),
       'modType': raw[12]! ~/ 64,
       'modRate': PlistReal((raw[12]! % 64) * 100 / 63),
       'soundChannel': raw[31]! ~/ 42,
@@ -144,15 +193,23 @@ class ArchivePreset {
   }
 
   static Map<int, int> _rawFromFields(_Fields fields) {
-    int quantize(String key, int steps) =>
-        (_number(fields[key]) * steps / 100).round();
+    // GM40Remote 1.1.1 (25022702) first uses a binary32 percentage, then
+    // scales in double precision. The literal 2.55 matters at 50 and 90.
+    // Narrow only this projection, retaining the original archived numbers.
+    final percent = Float32List(1);
+    int level(String key) {
+      percent[0] = _number(fields[key]).toDouble();
+      return (percent[0] * 2.55 + 0.5).truncate();
+    }
+
     return {
-      for (final entry in _levels.entries)
-        entry.key: quantize(entry.value, 255),
+      for (final entry in _levels.entries) entry.key: level(entry.value),
       for (final entry in _switches.entries)
         entry.key: fields[entry.value] == true ? 127 : 0,
-      4: ((_number(fields['delayTime']) - 51) * 255 / 1309).round(),
-      12: (fields['modType'] as int) * 64 + quantize('modRate', 63),
+      4: delayCodeForMs(_number(fields['delayTime'])),
+      12:
+          (fields['modType'] as int) * 64 +
+          (_number(fields['modRate']) * 63 / 100).round(),
       31: (fields['soundChannel'] as int) * 42,
       30: fields['speakerOff'] == true
           ? 0
@@ -164,7 +221,7 @@ class ArchivePreset {
 /// Tags are selected by the caller's model. Never infer a GM36 from a GM40
 /// file extension or accept a mixed array of GM36Preset and GM40Preset.
 enum ArchiveModel {
-  gm36('GM36Memory', 'GM36Preset', 'readOnly'),
+  gm36('GM36Memory', 'GM36Preset', 'readonly'),
   gm40('GM40Memory', 'GM40Preset', 'readonly');
 
   const ArchiveModel(this.memoryClass, this.presetClass, this.protectionKey);
@@ -242,6 +299,10 @@ class ArchiveBank<P extends ArchivePreset> {
       if (top.length != 1) throw _invalid;
       final root = record(top['root'], model.memoryClass);
       if (root['version'] != 1 || root.length != 6) throw _invalid;
+      // GM36Remote uses "readonly". Earlier community archives used
+      // "readOnly". The alias applies only to explicitly selected GM36 data.
+      final legacy = model == ArchiveModel.gm36 && root.containsKey('readOnly');
+      if (legacy && root.containsKey(model.protectionKey)) throw _invalid;
       final array = record(root['presets'], 'NSMutableArray');
       final entries = array['NS.objects'] as List<Object>;
       if (array.length != 2 || entries.length != 128) throw _invalid;
@@ -260,7 +321,7 @@ class ArchiveBank<P extends ArchivePreset> {
         name: text(root['name']) ?? (throw _invalid),
         presets: presets,
         activePresetNumber: root['activePresetNumber'] as int,
-        readOnly: root[model.protectionKey] as bool,
+        readOnly: root[legacy ? 'readOnly' : model.protectionKey] as bool,
       );
     } on TypeError {
       throw _invalid;

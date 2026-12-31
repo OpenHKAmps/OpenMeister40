@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../amp/midi.dart';
-import '../amp/parameters.dart' show matchesPowerSoakReport;
+import '../amp/parameters.dart' show matchesPowerSoakReport, nativeLevelFields;
 import '../protocol/settings.dart';
 import '../protocol/gm36.dart';
 import '../protocol/sysex.dart';
@@ -1019,7 +1019,18 @@ class MidiTransport extends ChangeNotifier {
         if (link != null) {
           await link.write(message);
         } else {
-          await _driver.write(outputId!, message);
+          // Match the session and transfer deadlines, allowing ample time
+          // even for a full DIN bank response (~1.32 s). Time only the
+          // handoff, after queue and permission checks. A timeout cannot
+          // recall sent bytes. Retire this route before unblocking the queue.
+          await _driver
+              .write(outputId!, message)
+              .timeout(
+                const Duration(seconds: 8),
+                onTimeout: () => throw TimeoutException(
+                  'MIDI output timed out. Check the amplifier before continuing.',
+                ),
+              );
         }
       } catch (error) {
         if (generation == _generation) _lost(error);

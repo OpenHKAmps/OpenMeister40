@@ -2,9 +2,32 @@
 
 ## Unreleased
 
-The development target is **1.0.0-beta.2**. This beta focuses on stability. Settings and the license page show the same [public version](docs/versioning.md).
+No changes since 1.0.0-beta.3.
 
-OpenMeister40 is the standalone GrandMeister Deluxe 40 editor. The desktop app is named **OpenMeister**. See [verification](docs/verification.md) for the tested platforms and [parity](docs/parity.md) for remaining gaps.
+## 1.0.0-beta.3
+
+This beta includes source code and the [web editor](https://openhkamps.github.io/OpenMeister40/). Settings and the license page show the same [public version](docs/versioning.md).
+
+### Editor and MIDI
+
+- Adjust all 11 level and EQ dials and Delay Time in 256 steps. Modulation Rate has 64 positions. Changing the modulation type preserves the rate. Double-tap a dial or press Home to return to its minimum.
+- Stage a bank with the arrows, then choose A–D. Bank and preset numbers wrap at both ends. Compare locks the displayed tone while you inspect it.
+- See a local name on AMP when the stored controls match. Factory matches that differ only in Volume have a separate label.
+- Enable Modulation, Delay and Reverb when their levels move above zero. Store bypassed effects at zero so they stay off on recall. Simulated Audition follows the APP effect switches and preserves power, mute and global EQ.
+- Discard queued Live edits after a route interruption. A fresh read is required when the last edit is uncertain. Review amplifier routing, EQ and power defaults separately from APP settings.
+- Choose **Info → Feedback** to open a new GitHub issue.
+
+### Libraries and files
+
+- Select several memories to export together or review for recoverable deletion. Edit names and credits in Manage. Confirm before replacing an occupied preset.
+- Import a GrandMeister 36 library as a separate Deluxe 40 copy after reviewing power positions. Repeated imports get numbered titles.
+- Start new APP slots with effects off, Delay Time at 51 ms and the amp dials at 50%. Preserve unnamed slots, native control values and unsaved edits when managing libraries.
+- Export protected SysEx reports in a browser without changing the original bytes. Use the official GM40 document type and MIME type. The catalogue identifies 90 matching factory records.
+- Refresh embedded Flutter frameworks during incremental macOS builds.
+
+See [verification](docs/verification.md#official-app-comparison-december-31-2026) for the wired and browser checks. The updated full Audition sequence and official iPad file round trip remain unverified.
+
+## 1.0.0-beta.2
 
 ### Added
 

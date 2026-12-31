@@ -2,6 +2,7 @@
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
   <mime-type type="application/x-gm40memory">
     <comment>GrandMeister Deluxe 40 memory</comment>
+    <alias type="application/gm40remote"/>
     <glob pattern="*.gm40memory"/>
   </mime-type>
   <mime-type type="application/x-openmeister40-sysex">

@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openmeister40/amp/parameters.dart';
 import 'package:openmeister40/session/amp_session.dart';
 import 'package:openmeister40/session/simulated_amp.dart';
 import 'package:openmeister40/protocol/sysex.dart';
@@ -7,6 +8,48 @@ void main() {
   late AmpSession session;
   setUp(() => session = AmpSession());
   tearDown(() => session.dispose());
+
+  for (final simulated in [false, true]) {
+    test(
+      'type-only Undo and Redo retain all 64 rates (simulator $simulated)',
+      () async {
+        if (simulated) session.simulate();
+        final base = session.rawValues;
+        for (var code = 0; code <= 255; code++) {
+          final rate = code % 64;
+          final nextType = (code ~/ 64 + 1) % 4;
+          session.loadRaw({...base, 12: code});
+          session.edit(26, modulationRateControl(rate) ^ 1);
+          expect(session.toneRevert, isNull);
+          session.edit(12, nextType * 32);
+          expect(session.rawValues[12], nextType * 64 + rate);
+          expect(session.toneRevert!.controls, [12]);
+          await session.revertTone(session.toneRevert!);
+          expect(session.rawValues[12], code);
+          session.edit(26, modulationRateControl(rate) ^ 1);
+          expect(session.toneRevert!.redo, isTrue);
+          expect(session.toneRevert!.controls, [12]);
+          await session.revertTone(session.toneRevert!);
+          expect(session.rawValues[12], nextType * 64 + rate);
+          expect(session.values[26], modulationRateControl(rate));
+        }
+      },
+    );
+  }
+
+  test('rate preview uses the native six-bit scale for every step', () {
+    final base = session.rawValues;
+    for (var rate = 0; rate <= 63; rate++) {
+      final previous = 63 - rate;
+      session.loadRaw({...base, 12: 128 + previous});
+      session.edit(26, modulationRateControl(rate));
+      expect(session.toneRevert!.controls, [26]);
+      expect(
+        session.toneRevert!.preview,
+        'Mod speed  ${(100 * rate / 63).round()}% → ${(100 * previous / 63).round()}%',
+      );
+    }
+  });
 
   test(
     'APP round trip restores low bits, type, rate and effect switches',
@@ -151,7 +194,8 @@ void main() {
       session.edit(12, 96);
       await session.revertTone(session.toneRevert!);
       expect(messages.where((m) => m[1] == 57).map((m) => m[2]), [60, 20]);
-      expect(messages.last, [0xb0, 26, 32]);
+      expect(messages.last, [0xb0, 12, 8]);
+      expect(messages.where((m) => m[1] == 26), isEmpty);
       expect(messages.where((m) => m[1] == 31), isEmpty);
     },
   );
@@ -224,26 +268,85 @@ void main() {
     },
   );
 
+  test('type-only Revert retains an independent speed input', () async {
+    session.connect((_) async => fail('Unexpected output'));
+    session.receive(
+      GmSysex.reportPreset(
+        0,
+        GmPreset.fromValues({...session.rawValues, 12: 16}),
+        editBuffer: true,
+      ),
+    );
+    final sent = <List<int>>[];
+    session.edit(26, 33);
+    expect(session.hasLocalDraft, isFalse);
+    session.enableLive((bytes) async => sent.add(bytes));
+    session.edit(26, 33);
+    expect(session.toneRevert, isNull);
+    session.edit(12, 96);
+    session.receive([0xb0, 12, 104]);
+    final plan = session.toneRevert!;
+    session.receive([0xb0, 26, 44]);
+    await expectLater(session.revertTone(plan), throwsStateError);
+    await session.revertTone(session.toneRevert!);
+    expect(sent, [
+      [0xb0, 26, 33],
+      [0xb0, 12, 104],
+      [0xb0, 12, 11],
+    ]);
+    expect(session.rawValues[12], 22);
+  });
+
   test(
-    'independent speed input supersedes the coarse modulation echo',
-    () async {
+    'Monitor CC12 inherits the real rate bit, never the local draft bit',
+    () {
       session.connect((_) async => fail('Unexpected output'));
       session.receive(
         GmSysex.reportPreset(
           0,
-          GmPreset.fromValues({...session.rawValues, 12: 16}),
+          GmPreset.fromValues({...session.rawValues, 12: 17}),
+          editBuffer: true,
+        ),
+      );
+      session.edit(26, 32);
+      expect(session.rawValues[12], 16);
+      session.receive([0xb0, 12, 104]);
+      expect(session.rawValues[12], 209);
+      session.enableLive((_) async => fail('Unexpected output'));
+      expect(session.rawValues[12], 209);
+    },
+  );
+
+  test(
+    'Live Undo for both modulation controls restores the low rate bit last',
+    () async {
+      session.connect((_) async => fail('Unexpected query'));
+      session.receive(
+        GmSysex.reportPreset(
+          0,
+          GmPreset.fromValues({...session.rawValues, 12: 17}),
           editBuffer: true,
         ),
       );
       final sent = <List<int>>[];
       session.enableLive((bytes) async => sent.add(bytes));
+      session.edit(26, 44);
       session.edit(12, 96);
-      session.receive([0xb0, 12, 104]);
-      final plan = session.toneRevert!;
-      session.receive([0xb0, 26, 44]);
-      await expectLater(session.revertTone(plan), throwsStateError);
+      expect(session.rawValues[12], 214);
+      sent.clear();
       await session.revertTone(session.toneRevert!);
-      expect(sent.last, [0xb0, 26, 44]);
+      expect(session.rawValues[12], 17);
+      expect(sent, [
+        [0xb0, 12, 8],
+        [0xb0, 26, 34],
+      ]);
+      sent.clear();
+      await session.revertTone(session.toneRevert!);
+      expect(session.rawValues[12], 214);
+      expect(sent, [
+        [0xb0, 12, 107],
+        [0xb0, 26, 44],
+      ]);
     },
   );
 

@@ -1,10 +1,25 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openmeister40/library/archive.dart';
 import 'package:openmeister40/library/binary_plist.dart';
 import 'package:openmeister40/library/codec.dart';
 
 typedef Fields = Map<String, Object>;
+
+const _levelFields = {
+  'gain': 56,
+  'volume': 57,
+  'bass': 21,
+  'mid': 22,
+  'treble': 23,
+  'resonance': 24,
+  'presence': 25,
+  'modIntensity': 1,
+  'reverbLevel': 29,
+  'delayLevel': 28,
+  'delayFeedback': 27,
+};
 
 /// Edit the serialized object graph independently of the public preset API.
 /// Resolve UIDs from their actual references, never from fixed table indexes.
@@ -27,6 +42,25 @@ class _Fixture {
 }
 
 void main() {
+  test('only exact unlabelled archive defaults skip replacement review', () {
+    final blank = Gm40Preset.empty();
+    final rounded = Gm40Preset.fromSysex(blank.toSysex());
+    expect(rounded.toSysex(), blank.toSysex());
+    expect(rounded.isEmptyPreset, isFalse);
+    final library = Gm40Library(
+      name: 'Draft',
+      presets: [
+        blank,
+        rounded,
+        blank.copyWith(author: 'Credit'),
+        blank.copyWith(name: 'Empty preset'),
+        ...List.filled(124, rounded),
+      ],
+    );
+    expect(library.emptySlots, {0});
+    expect(Gm40Library.decode(library.encode()).emptySlots, {0});
+  });
+
   final source = Gm40Library(
     name: 'Synthetic',
     presets: List.generate(
@@ -34,6 +68,183 @@ void main() {
       (i) => Gm40Preset(name: i == 0 ? null : '', values: const {}),
     ),
   ).encode();
+
+  group('Explicit GM36 memory conversion', () {
+    final legacyBank = ArchiveBank(
+      model: ArchiveModel.gm36,
+      name: 'Échos 🎸',
+      readOnly: true,
+      activePresetNumber: 93,
+      presets: [
+        for (var i = 0; i < 128; i++)
+          ArchivePreset.fromSysex(
+            {
+              ...Gm40Preset.empty().toSysex(),
+              30: (i % 5) * 31,
+              56: 255 - i,
+              4: 2 * i + 1,
+              12: i,
+            },
+            name: i == 0 ? null : 'Tone $i',
+            author: i == 0 ? '' : 'Œ',
+          ),
+      ],
+    );
+
+    for (final legacy in [false, true]) {
+      test('preserves every slot and metadata, legacy spelling $legacy', () {
+        final input = _Fixture.fromBytes(legacyBank.encode());
+        if (legacy) {
+          input.root['readOnly'] = input.root.remove('readonly')!;
+        }
+        input.first['bass'] = const PlistReal(43.125, wide: true);
+        final bytes = input.encode();
+        expect(() => Gm40Library.decode(bytes), throwsFormatException);
+        final copy = Gm40Library.fromGm36Memory(bytes);
+        final output = copy.encode();
+        expect(() => Gm40Library.fromGm36Memory(output), throwsFormatException);
+        final reopened = Gm40Library.decode(output);
+        expect(reopened.name, legacyBank.name);
+        expect(reopened.readOnly, isTrue);
+        expect(reopened.activePresetNumber, 93);
+        for (final (i, preset) in reopened.presets.indexed) {
+          final original = legacyBank.presets[i];
+          expect(preset.name, original.name);
+          expect(preset.author, original.author);
+          expect(preset.toSysex(), {
+            ...original.toSysex(),
+            if (i == 0) 21: 110,
+          });
+        }
+        final bass = _Fixture.fromBytes(output).first['bass'] as PlistReal;
+        expect(bass.wide, isTrue);
+        expect(bass.value, 43.125);
+      });
+    }
+
+    test('rejects wrong model, ambiguous protection and mixed arrays', () {
+      expect(() => Gm40Library.fromGm36Memory(source), throwsFormatException);
+      final input = _Fixture.fromBytes(legacyBank.encode());
+      input.root['readOnly'] = false;
+      expect(
+        () => Gm40Library.fromGm36Memory(input.encode()),
+        throwsFormatException,
+      );
+      input.root.remove('readOnly');
+      final objects = input.archive[r'$objects'] as List<Object>;
+      input.first[r'$class'] = Uid(objects.length);
+      objects.add({
+        r'$classname': 'GM40Preset',
+        r'$classes': ['GM40Preset', 'NSObject'],
+      });
+      expect(
+        () => Gm40Library.fromGm36Memory(input.encode()),
+        throwsFormatException,
+      );
+    });
+  });
+
+  test(
+    'empty preset stores exact half levels, silent speaker and nil labels',
+    () {
+      final empty = ArchivePreset.empty();
+      final output = ArchiveBank(
+        model: ArchiveModel.gm40,
+        name: 'Blanks',
+        presets: List.filled(128, empty),
+      ).encode();
+      final row = _Fixture.fromBytes(output).first;
+      expect((row['name'] as Uid).index, 0);
+      expect((row['author'] as Uid).index, 0);
+      expect(row['version'], 1);
+      expect(row['presetBank'], 127);
+      for (final key in ['speakerPower', 'modType', 'soundChannel']) {
+        expect(row[key], 0);
+      }
+      expect(row['speakerOff'], isTrue);
+      for (final key in ['boost', 'noiseGate', 'fxLoop']) {
+        expect(row[key], isFalse);
+      }
+      const half = {56, 57, 21, 22, 23, 24, 25};
+      for (final entry in {
+        ..._levelFields,
+        'modRate': 12,
+        'delayTime': 4,
+      }.entries) {
+        final real = row[entry.key] as PlistReal;
+        expect(real.wide, isFalse);
+        expect(
+          real.value,
+          entry.key == 'delayTime'
+              ? 51
+              : half.contains(entry.value)
+              ? 50
+              : 0,
+        );
+      }
+      final raw = Gm40Library.decode(output).presets.first.toSysex();
+      expect(raw, {
+        for (final id in _levelFields.values) id: half.contains(id) ? 127 : 0,
+        for (final id in [12, 4, 55, 63, 64, 30, 31]) id: 0,
+      });
+    },
+  );
+
+  test('all eleven level getters follow GM40Remote across 0–100 percent', () {
+    final fixture = _Fixture.fromBytes(source);
+    for (var n = 0; n <= 100; n++) {
+      final row = fixture.resolve(fixture.slots[n]);
+      for (final key in _levelFields.keys) {
+        row[key] = PlistReal(n.toDouble());
+      }
+    }
+    final bank = Gm40Library.decode(fixture.encode());
+    for (var n = 0; n <= 100; n++) {
+      // Independent integer rounding except for the two binary64 boundary
+      // results from the 1.1.1 ARM64 level getters.
+      final expected = switch (n) {
+        50 => 127,
+        90 => 229,
+        _ => (n * 255 + 50) ~/ 100,
+      };
+      final raw = bank.presets[n].toSysex();
+      for (final entry in _levelFields.entries) {
+        expect(raw[entry.value], expected, reason: '${entry.key} at $n%');
+      }
+    }
+  });
+
+  test('fractional levels project through binary32 without rewriting source precision', () {
+    final fixture = _Fixture.fromBytes(source);
+    fixture.first.addAll({
+      'gain': const PlistReal(50.00000001, wide: true),
+      'volume': const PlistReal(50.000004),
+      'bass': const PlistReal(89.99999),
+      'mid': const PlistReal(90.00001),
+      'treble': const PlistReal(12.5),
+      'presence': 90,
+      'modType': 0,
+      'modRate': const PlistReal(50),
+    });
+    final bank = Gm40Library.decode(fixture.encode());
+    final preset = bank.presets.first;
+    final raw = preset.toSysex();
+    expect(
+      [
+        for (final id in [56, 57, 21, 22, 23, 25, 12]) raw[id],
+      ],
+      [127, 128, 229, 230, 32, 229, 32],
+    );
+    final edited = preset.withRaw({...raw, 23: 120});
+    final row = _Fixture.fromBytes(
+      bank.copyWith(presets: [edited, ...bank.presets.skip(1)]).encode(),
+    ).first;
+    final gain = row['gain'] as PlistReal;
+    expect(gain.wide, isTrue);
+    expect(gain.value, 50.00000001);
+    expect(row['presence'], 90);
+    expect((row['treble'] as PlistReal).value, isNot(12.5));
+  });
 
   test(
     'metadata edits preserve wide real fields and a dormant speaker power',

@@ -3,14 +3,12 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
-import '../amp/parameters.dart';
 import '../library/codec.dart';
 import '../library/generated_title.dart';
 import '../protocol/sysex.dart';
 import 'storage.dart';
 
-Gm40Preset emptyPreset() =>
-    Gm40Preset(name: 'Empty preset', values: defaultValues);
+Gm40Preset emptyPreset() => Gm40Preset.empty();
 
 Gm40Library emptyLibrary(String name) =>
     Gm40Library(name: name, presets: List.generate(128, (_) => emptyPreset()));
@@ -123,6 +121,7 @@ class Catalog extends ChangeNotifier {
   final LocalStore _store;
   final _records = <String, String>{};
   final _items = <String, Memory>{};
+  Future<void> _imports = Future<void>.value();
   final warnings = <String>[];
   String? _active;
   String? _savedOrder;
@@ -239,6 +238,30 @@ class Catalog extends ChangeNotifier {
     await _add(key, memory, activate);
   }
 
+  /// File-open events and manual imports share one queue. Assign the display
+  /// title after earlier inserts so both paths see the same set of names.
+  Future<Memory> addImported(Memory source, {bool activate = true}) {
+    final operation = _imports.then((_) async {
+      final title = availableTitle(
+        source.library.name,
+        _items.values.map((item) => item.library.name),
+      );
+      final memory = title == source.library.name
+          ? source
+          : Memory(
+              source.library.copyWith(name: title),
+              backup: source.backup,
+              dump: source.dump,
+              capture: source.capture,
+            );
+      await add(memory, activate: activate);
+      return memory;
+    });
+    // The caller gets the original failure. Later files can still succeed.
+    _imports = operation.then<void>((_) {}, onError: (Object _) {});
+    return operation;
+  }
+
   String _referenceKey(String digest) {
     if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(digest)) {
       throw ArgumentError.value(digest, 'digest', 'Expected a SHA-256 digest');
@@ -247,6 +270,15 @@ class Catalog extends ChangeNotifier {
   }
 
   bool hasReference(String digest) => _items.containsKey(_referenceKey(digest));
+
+  /// Only explicitly imported catalogue entries participate in matching
+  /// across slots. Ordinary user banks and recovery copies stay independent.
+  Iterable<Gm40Library> get references => _items.entries
+      .where((entry) => entry.key.startsWith('reference_'))
+      .map((entry) => entry.value.library);
+
+  Gm40Library? referenceLibrary(String digest) =>
+      _items[_referenceKey(digest)]?.library;
 
   /// Content-addressed references are immutable and never interrupt a draft.
   /// Exclusive storage insertion closes the race between windows. Ordinary

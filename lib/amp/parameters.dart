@@ -85,6 +85,16 @@ final class AmpParameter {
 
 const _switch = ['Off', 'On'];
 
+/// Independent 0–255 level fields measured on a wired Deluxe 40. Delay
+/// Time has its own millisecond conversion. Rate shares a byte with type.
+/// This list deliberately excludes switches, routing, channels and power.
+const nativeLevelFields = <int>{
+  1, // Modulation intensity
+  21, 22, 23, 24, 25, // Bass, Mid, Treble, Resonance, Presence
+  27, 28, 29, // Delay feedback, Delay level, Reverb level
+  56, 57, // Gain and channel Volume
+};
+
 /// Parameters in manual order. Physical Master and gate threshold have no CC.
 const List<AmpParameter> parameters = [
   AmpParameter._(1, 'modIntensity', 'Mod intensity'),
@@ -151,6 +161,19 @@ final Map<int, int> defaultValues = Map.unmodifiable({
   for (final parameter in parameters) parameter.cc: parameter.initial,
 });
 
+/// Native GM40 preset and parameter 04 scale. Keep fractional milliseconds
+/// until display time, since rounding before converting to BPM loses precision.
+double delayMsForCode(int code) {
+  RangeError.checkValueInInterval(code, 0, 255, 'code');
+  return 51 + code * 1309 / 255;
+}
+
+/// Quantize once, directly from a tap interval or 60000 / BPM.
+int delayCodeForMs(num ms) {
+  if (!ms.isFinite) throw ArgumentError.value(ms, 'ms');
+  return ((ms.clamp(51, 1360) - 51) * 255 / 1309).round();
+}
+
 /// Linear CC scale based on the manual's 128 steps and two endpoints.
 /// Milliseconds are estimates, not measurements of the attached amplifier.
 int delayMsForRaw(int raw) {
@@ -161,8 +184,15 @@ int delayMsForRaw(int raw) {
 /// Saturates out-of-range intervals. Callers should reject stale taps first.
 int delayRawForMs(int ms) => ((ms.clamp(51, 1360) - 51) * 127 / 1309).round();
 
-/// CC12 spans four quarters. Only five bits of speed fit in a quarter.
-/// CC26 provides finer adjustment within the current type.
+/// Choose a single representative for each pair of CC26 values. Preserve
+/// both endpoints so a full turn travels from 0 to 127 on the controller.
+int modulationRateControl(int step) {
+  RangeError.checkValueInInterval(step, 0, 63, 'step');
+  return (step * 127 / 63).round();
+}
+
+/// CC12 carries the type and the upper five bits of the six-bit rate.
+/// The amp keeps the existing low bit. CC26 can change all six bits.
 int modulationControl(int typeIndex, int speed) {
   RangeError.checkValueInInterval(speed, 0, 127, 'speed');
   return byCc[12]!.rawFor(typeIndex) | (speed >> 2);

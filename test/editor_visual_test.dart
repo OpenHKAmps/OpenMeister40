@@ -29,6 +29,13 @@ Future<void> _loadFonts() async {
     loader.addFont(font.readAsBytes().then(ByteData.sublistView));
   }
   await loader.load();
+  // Render the external-link icon in Info with the same font as the app.
+  final icons = File(
+    '${sdk.path}/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
+  );
+  await (FontLoader(
+    'MaterialIcons',
+  )..addFont(icons.readAsBytes().then(ByteData.sublistView))).load();
 }
 
 /// A synthetic bank exercises all control types without relying on iPad assets,

@@ -14,7 +14,30 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../tool/verify_factory_reference.dart' show referenceBytes;
+
 void main() {
+  test('factory comparison preserves native bit depth and packs the gate', () {
+    for (final gate in [0, 1]) {
+      final levels = [for (var i = 0; i < 13; i++) (i * 21 + 3) & 255];
+      final preset = GmPreset.fromBytes([
+        for (final level in levels) ...[level >> 7, level & 127],
+        0,
+        0,
+        0,
+        0,
+        gate,
+        0x45,
+      ]);
+      expect(referenceBytes(preset), [
+        ...levels,
+        0,
+        0,
+        gate == 1 ? 0xc5 : 0x45,
+      ]);
+    }
+  });
+
   test(
     'catalogue matches independently pinned manufacturer links and hashes',
     () {

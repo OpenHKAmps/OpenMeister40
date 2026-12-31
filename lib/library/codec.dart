@@ -7,6 +7,9 @@ import '../amp/parameters.dart';
 import 'archive.dart';
 
 class Gm40Preset extends ArchivePreset {
+  /// A new APP slot. Its archive carries neither a title nor an author.
+  factory Gm40Preset.empty() => Gm40Preset._(ArchivePreset.empty());
+
   factory Gm40Preset({
     String? name,
     String? author,
@@ -25,6 +28,21 @@ class Gm40Preset extends ArchivePreset {
 
   Gm40Preset._(super.source) : super.fromSlot();
   late final Map<int, int> values = Map.unmodifiable(sysexToCc(toSysex()));
+
+  static final _emptyTone = ArchivePreset.empty().toSysex();
+
+  /// Display only. Never use this label to decide whether to replace a slot.
+  /// Compare every native field so even a one-step change is visible.
+  late final String displayName = _displayName();
+
+  String _displayName() {
+    final saved = name;
+    if (saved != null && saved.isNotEmpty) return saved;
+    final raw = toSysex();
+    return _emptyTone.entries.every((e) => raw[e.key] == e.value)
+        ? 'Empty preset'
+        : 'No name';
+  }
 
   /// Save an exact native edit without requantizing through seven-bit CC.
   /// Reuse existing archive fields and metadata wherever the tone is unchanged.
@@ -51,8 +69,23 @@ class Gm40Library extends ArchiveBank<Gm40Preset> {
     super.readOnly,
   }) : super(model: ArchiveModel.gm40);
 
-  factory Gm40Library.decode(List<int> bytes) {
-    final bank = ArchiveBank.decodeBank(bytes, ArchiveModel.gm40);
+  factory Gm40Library.decode(List<int> bytes) =>
+      Gm40Library._fromBank(ArchiveBank.decodeBank(bytes, ArchiveModel.gm40));
+
+  /// Preserve exact archive emptiness in the manager's source snapshot.
+  Set<int> get emptySlots => {
+    for (final (slot, preset) in presets.indexed)
+      if (preset.isEmptyPreset) slot,
+  };
+
+  /// Import only an explicitly selected GM36 keyed archive into APP memory.
+  /// Keep original percentages and selector positions. The upper two power
+  /// positions mean 20/40 W on the Deluxe instead of 18/36 W on the GM36.
+  /// Normal GM40 decoding, raw hardware backups and MIDI remain model-strict.
+  factory Gm40Library.fromGm36Memory(List<int> bytes) =>
+      Gm40Library._fromBank(ArchiveBank.decodeBank(bytes, ArchiveModel.gm36));
+
+  factory Gm40Library._fromBank(ArchiveBank<ArchivePreset> bank) {
     return Gm40Library(
       name: bank.name,
       activePresetNumber: bank.activePresetNumber,

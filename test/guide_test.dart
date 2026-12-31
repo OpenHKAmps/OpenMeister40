@@ -127,7 +127,11 @@ void main() {
     await _search(tester, 'Compare with active');
     expect(_body(tester), contains('requires two raw banks'));
     await _search(tester, 'Export SysEx');
-    expect(_body(tester), contains('two matching full-bank reads'));
+    final exportTopics = tester
+        .widgetList<SelectableText>(find.byType(SelectableText))
+        .map((topic) => topic.data!);
+    expect(exportTopics, contains(contains('two matching full-bank reads')));
+    expect(exportTopics, contains(contains('Extract it before importing')));
     await _search(tester, 'transfer history');
     expect(_body(tester), contains('no automatic rollback'));
     await _search(tester, 'physical program change');

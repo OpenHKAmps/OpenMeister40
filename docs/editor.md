@@ -9,11 +9,13 @@ Native apps scale the panel uniformly. Below 740 points wide or 510 points high,
 ## Operation
 
 - Drag a knob up or right to increase its value. The mouse wheel adjusts the knob under the pointer when the whole panel fits. On a scrollable web page or compact native layout, the wheel scrolls instead.
+- Double-click or double-tap a continuous dial to turn it all the way down. The Home key does the same for the focused dial. Delay Time returns to 51 ms. In Live this changes the current sound.
 - Tab to a control and use arrows to adjust it. Enter or Space activates a switch. Shift + Enter performs a three-second hold where supported.
 - Tap either text window to open the preset list. Browse with Up, Down, Home, End, Page Up or Page Down. Press Enter or Space to select, or Escape to close the list. In a writable APP library, hold the name or author display for three seconds to edit that local text.
-- Show Values displays percentages on continuous controls and milliseconds on delay time. The full-resolution time supplied by the host takes precedence over an approximate CC projection. BPM is rounded to the nearest integer. Direct tempo entry and paired taps map to available CC steps, so the displayed tempo can change after rounding.
+- **Show Values** displays percentages and delay time in milliseconds. Type a tempo in the BPM display or tap **TAP TEMPO** at least twice. The editor selects the nearest of 256 delay positions, then displays its actual rounded BPM. The arrow keys move one step. Levels have 256 positions, so a step can leave the rounded percentage unchanged.
+- **Compare** shows the saved tone and highlights differences. The tone controls stay locked until you leave Compare. It does not send the comparison to the amp.
 - Hover over, focus or hold **Revert** to preview the affected controls. Tap once to undo the current group of tone edits. **Redo** reverses that action until a new edit. Exit Compare and cancel Store first. With Live enabled, Revert and Redo can immediately change the sound and volume. Neither writes a preset.
-- **Info** opens contextual help. Press Escape to dismiss it or choose **Search amplifier documentation** for the offline guide.
+- **Info** opens contextual help. Press Escape to dismiss it or choose **Search amplifier documentation** for the offline guide. Choose **Feedback** to open the [new issue screen](https://github.com/OpenHKAmps/OpenMeister40/issues/new/choose) in your browser. Nothing is submitted until you post on GitHub.
 
 ## APP, Monitor and Live
 
@@ -21,11 +23,17 @@ APP edits the selected local library. Its **Global Mute** switch only changes lo
 
 Monitor edits stay local. Enabling **Live edits** returns to the amp tone and discards unsent Monitor edits. Save any draft you want to keep before switching. With Live enabled, supported AMP controls change the sound immediately.
 
+## Where AMP names come from
+
+The amp stores settings without text. After reading a bank, the editor can show the matching name and author from the same APP slot or a local catalogue reference. **APP match** and **Reference match** mean all known stored controls agree. **Factory • volume differs** means only channel Volume differs from a [recognized factory entry](libraries.md#optional-reference-memories). A missing or ambiguous match shows the bank and letter. Editing the current tone does not relabel the stored slot.
+
 ## Choosing a Store destination
 
 The screen numbers presets from 1 to 128. **AMP 24B** is a position hint from the amp for bank 24, button B (preset 94). It can appear even when the current tone differs from the stored preset. With a hint or dashes instead of a confirmed slot, the arrows open the picker. Holding Store cannot select a destination from a hint.
 
-With a known slot, changing banks preserves the active letter. Navigation stops at either end. In a writable APP library, hold **Store** for three seconds to overwrite the current slot. To choose another destination, tap **Store** once. This captures the source tone and turns off Live. Switch between APP and AMP if copying across memories. Use the arrows to stage a destination. The picker opens at the staged slot. Choose A–D, a list entry or the displayed preset number to submit it. Tap Store again to cancel. A new knob edit also cancels the staged copy.
+With a known slot, **BANK** stages the same letter in a different bank. The lower displays change and the pending letter blinks. The upper display and the current tone stay put. Choose **A–D** to select a slot or press Escape to cancel browsing. **PRESET** steps from the displayed position. Both arrows wrap at each end.
+
+In a writable APP library, hold **Store** for three seconds to overwrite the current slot. To choose another destination, tap **Store** once. This captures the source tone and turns off Live. Switch between APP and AMP if copying across memories. Use the arrows to stage a destination. The picker opens at the staged slot. Choose A–D, a list entry or the displayed preset number to submit it. Tap Store again to cancel. A new knob edit also cancels the staged copy.
 
 Physical Store requires a separate review and typed confirmation. If the AMP slot differs from a previous backup, holding Store can offer to copy the stored AMP tone to APP or, in Compare, review restoring the previous tone. Check the direction and destination before approving. See [session](session.md).
 
@@ -53,4 +61,4 @@ The [screenshot fixtures](../test/goldens/README.md) use Flutter's Roboto test f
 
 The offline popover follows S5 at 1024 × 748, anchored to the fitted control surface. Tap **Midi channel** to reach the channel selector, routing and WMI controls. In **MIDI connection**, type `simsim` and press Enter outside a text field to reveal **Simulator** for this dialog. Only selecting it switches the connection. On a compact screen, with enlarged text, or during a connection, Global Settings opens the expanded dialog directly. The version row identifies OpenMeister. Default resets local options only.
 
-Tapping a channel or modulation label selects it directly. Historical eight-bit percentages and BPM are rounded after conversion. The Time pointer interpolates measured angles and extrapolates above code 187. See [measurements](research.md#display-and-bridge-measurements).
+Tapping a channel or modulation label selects it directly. Historical eight-bit percentages and BPM are rounded after conversion. The Time pointer follows the [three-part dial curve](research.md#dial-geometry) found in GM40Remote 1.1.1.

@@ -8,12 +8,14 @@ Use [device controls and recovery](device-controls.md) for the operating procedu
 
 The editor starts in monitor mode. The wired MIDI beta requires one serial MIDI device with exactly one input and one output, a solicited edit-buffer reply and a matching Deluxe 40 identity. A port name or unsolicited identity cannot qualify a route. Split ports and recognized wireless links remain read-only for physical operation. The simulator uses an independent synthetic bank.
 
-- **Live** covers 21 controllers after explicit opt-in. A controller edit can change the current sound without storing it. Revert and Redo reuse the same Live permission and controller allowlist. An interrupted sequence can leave partial changes. Controller resolution can round native values.
+- **Live** covers 21 controllers after explicit opt-in. A controller edit can change the current sound without storing it. Revert and Redo reuse the same Live permission and controller allowlist. An interrupted sequence can leave partial changes. Delay Time and [11 levels](protocol.md#native-levels) use native 256-step edits. Other Live controls use CCs.
 - **Toggle** applies only to Global Mute. A tap requests the opposite of the displayed state. If fresh settings already show that state, no command is sent. Otherwise the app sends one CC 9 and checks the result.
 - **Confirmed** requires separate review and a single-use permit. Pedal delivery carries no position guarantee. Power Soak and Program Change also require the [output checks](#output-checks).
 - **Partial** means a supervised experiment observed a response at selected values. **Untested** means the experiment was withheld. Neither status grants permission.
 
 A known receive-channel mismatch blocks Live, Global Mute and both pedals, including at the last check before sending. A tone refresh or compact settings reply cannot clear the restriction. Match the APP channel to AMP or check the amp’s Omni setting.
+
+Moving Modulation Intensity, Delay Level or Reverb in the editor can send its paired switch as part of the same Live edit. A repeated value leaves bypass alone. Incoming level messages never trigger a switch write. On a verified route, a native level at odds with the indicator can trigger one settings read after a 250 ms pause. This behavior has [simulated coverage](../test/session_feedback_test.dart). On [one wired GM40](verification.md#wired-effect-bypass), a level CC alone left bypass set. The editor’s paired switch cleared it for all three effects. A physical knob turn remains a separate check.
 
 ## Controller checklist
 
@@ -22,20 +24,20 @@ Numbers are decimal. The editor control and binding columns match [the parameter
 | CC | Editor control | Binding | Wired policy | Physical evidence | Observation and limits |
 | ---: | --- | --- | --- | --- | --- |
 | 1 | Mod intensity | modIntensity | Live | Partial | Modulation intensity changed in field 1 and returned. Bypass is separate. |
-| 4 | Delay time | delayTime | Live | Partial | Edit, Revert, Redo and Revert returned native values 88, 0, 88 and 0. Audible timing and the CC36 fine step remain open. |
+| 4 | Delay time | delayTime | Live | Partial | CC4 produced twice the input at 12 sampled values. The editor sends native Delay Time for the extra step. Paired CC36 and audible timing remain unverified. |
 | 7 | Volume pedal | softVolume | Confirmed | Partial | Emulated pedal values 126 and 127 affected field 57. Separate native recovery was needed. |
 | 9 | Mute | mute | Toggle | Partial | Values 127 and 0 set and cleared global mute mask 01. Fresh configuration confirmed both. |
-| 12 | Modulation type | modType | Live | Partial | Combined type and coarse rate changed in field 12. Four cycles do not verify the audible effect names. |
+| 12 | Modulation type | modType | Live | Partial | Type and five rate bits changed together. Field 12 retained its low bit with even and odd starting rates. Audible names remain unchecked. |
 | 20 | Gain pedal | softGain | Confirmed | Partial | Emulated pedal values 126 and 127 affected field 56. A native restore returned gain to baseline. |
 | 21 | Bass | bass | Live | Partial | Bass changed in field 21 and returned. |
 | 22 | Mid | mid | Live | Partial | Mid changed in field 22 and returned. Audition also changed its low bit. |
 | 23 | Treble | treble | Live | Partial | Treble changed in field 23 and returned. Audition also changed its low bit. |
 | 24 | Resonance | resonance | Live | Partial | Field 24 changed and returned. A [direct recall after restart](verification.md#global-eq-across-recalls) reported 100 → 99. |
 | 25 | Presence | presence | Live | Partial | Field 25 changed and returned. [Recall](verification.md#global-eq-across-recalls) reported 215 → 214 on one run and held 215 after restart. |
-| 26 | Mod speed | modRate | Live | Partial | The low six bits of field 12 changed with speed. The type bits were preserved. |
+| 26 | Mod speed | modRate | Live | Partial | The upper six data bits selected rate. Checked pairs mapped to the same step. All four types retained their type bits. |
 | 27 | Feedback | feedback | Live | Partial | [macOS and Chrome](verification.md#wired-live-checks-in-macos-and-chrome) sent 1 then 0. Field 27 read back 2 then 0. [Revert](verification.md#post-review-wired-check) reproduced this on 24B. |
 | 28 | Delay level | delayLevel | Live | Partial | Delay level changed in field 28 and returned independently of the bypass test. |
-| 29 | Reverb level | reverbLevel | Live | Partial | An editor knob change also sends CC54 when crossing into or out of bypass. This pairing is tested on a simulated route. Field 29 changed and returned. A separate passive sweep produced 19 native reports. |
+| 29 | Reverb level | reverbLevel | Live | Partial | An editor knob change also sends CC54 when crossing into or out of bypass. This pairing passed a wired readback. Field 29 changed and returned. A separate passive sweep produced 19 native reports. |
 | 30 | Power Soak | powerSoak | Confirmed | Partial | External diagnostic observed all five panel ordinals. App values are 0, 31, 62, 93 and 124. The wired app test covered 62 and 93. Attenuation, boundaries and load integrity remain unverified. |
 | 31 | Channel | channel | Live | Partial | Clean to Crunch, Lead and Ultra and back. Spontaneous panel reports matched requested reads. |
 | 52 | Modulation | modOn | Live | Partial | Modulation bypass mask 02 set at 0 and cleared at 127. Panel and bank stayed unchanged. |
@@ -63,9 +65,9 @@ SysEx command numbers are hexadecimal. See [protocol framing](protocol.md#frame-
 | Configuration 10 → 50 | Read | A 16-byte reply was measured. The 14-byte candidate stays offline. Status bits, including speaker detection, remain provisional. |
 | Receive channel and Omni 50 | Confirmed | Channel 1 → 2 → 1 with Omni on, and Omni on → off → on with channel 1. Immediate and subsequent reports agreed. Receiver filtering and power-cycle persistence remain untested. |
 | Global EQ and global Power Soak modes | Experimental | Headless Workstation read back each mode off and on separately on firmware 1.16. UI confirmations have simulated coverage. Power Soak mode also requires a positive speaker flag and cabinet confirmation. Direct CC30 has a separate review. |
-| Native parameter 04 | Receive in app | Reports provide native values. Native writes in the command suite were diagnostic restores only. No arbitrary parameter write or automatic rollback is exposed. |
+| Native parameter 04 | Live for Delay Time and 11 levels only | [Delay Time](verification.md#wired-delay-time) passed at seven codes. [Each level](verification.md#wired-native-levels) changed by one native step and returned. Bass also passed Live, Revert and Redo. |
 | Program Change C0–CF | Confirmed | Two panel reads agreed after each of five external recalls, the 1A and 24B Workstation recalls and a [same-slot recall](verification.md#post-review-wired-check) after editing Feedback. Preview stays local. An [external announcement](session.md#external-program-changes) can trigger reads only. An armed physical Store can turn recall into a preset write. |
-| Audition APP tone | Confirmed with Live | Global EQ active, 19 CCs sent with CC24/25 excluded. All 19 echoed. Eleven native reports and two agreeing panel reads followed. Diagnostic restores returned Mid, Treble and Reverb to baseline. The local-EQ 21-control variant has synthetic coverage. |
+| Audition APP tone | Confirmed with Live | The earlier all-CC sequence echoed 19 controls with global EQ active. The updated sequence with native levels and Delay Time has [simulated coverage](../test/wired_audition_test.dart) only. |
 | Stored slot 40 → 4F and differential restore | Confirmed | Slot 128 passed individually. The [full bank test](verification.md#full-bank-restore) then changed and restored all 128 slots. All 256 writes received a checked ACK and exact readback. Physical interruption remains untested. |
 
 The [startup recheck](../test/wired_session_test.dart) handles one topology interruption on the same eligible route. A missing panel can trigger a fresh read. A model mismatch or identity timeout needs manual review. Live stays off after recovery. A matching model cannot identify a particular unit.
@@ -79,6 +81,8 @@ After confirmation, a fresh configuration must match the reviewed bytes exactly 
 [Transport checks](../test/wired_identity_test.dart) and [dialog checks](../test/device_dialogs_test.dart) use synthetic replies. A change in speaker-jack status invalidates the previous wattage. Recall, nonzero Power Soak and Global Power Soak need a fresh panel and settings check. Losing the plug indication during a Global Power Soak change prevents confirmation. A command already sent may have taken effect. Read the current tone and settings again before any further action. No automatic retry or rollback occurs.
 
 ## Store and recovery boundaries
+
+A single Store saves a bypassed effect at zero because the preset has no independent on/off field. Enable Modulation, Delay or Reverb before saving to keep its level. Arming Store leaves the draft intact. Compare copies the saved tone and a raw restore keeps every original level.
 
 The [wired Store policy](../test/wired_store_policy_test.dart) requires paired bank evidence and a separate reviewed plan. A fresh bank preflight and each addressed baseline must match. Every changed destination retains its original power and opaque bits. The application checkpoints uncertainty **before** handing off each approved write. A checked 13-byte ACK and exact addressed readback are required before advancing. A final bank comparison includes untouched records.
 

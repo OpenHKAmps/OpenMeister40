@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openmeister40/amp/parameters.dart';
 import 'package:openmeister40/app_version.dart';
 import 'package:openmeister40/library/codec.dart';
 import 'package:openmeister40/library/draft.dart';
@@ -8,6 +9,7 @@ import 'package:openmeister40/midi/transport.dart';
 import 'package:openmeister40/session/amp_session.dart';
 import 'package:openmeister40/session/workstation.dart';
 import 'package:openmeister40/storage/catalog.dart';
+import 'package:openmeister40/ui/amp_display.dart';
 import 'package:openmeister40/ui/remote.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -50,6 +52,10 @@ void main() {
       studio.recall(1);
       final expected = {...target, 24: 100, 25: 215};
       expect(studio.app.rawValues, expected);
+      expect(studio.changed, isEmpty);
+      studio.globalEq = false;
+      expect(studio.changed, {24, 25});
+      studio.globalEq = true;
       await studio.store(1);
       studio.globalEq = false;
       final saved = await reopen();
@@ -59,8 +65,187 @@ void main() {
     },
   );
 
+  test('new APP slots keep fallback labels out of archived titles', () async {
+    final slot = studio.preset;
+    expect(slot.name, isNull);
+    expect(slot.author, isNull);
+    expect(slot.displayName, 'Empty preset');
+    expect(slot.delayMs, 51);
+    expect(studio.app.rawValues, slot.toSysex());
+    expect(studio.app.rawValues[56], 127);
+    expect(studio.app.values[54], 0);
+    studio.editNativeLevel(56, 126);
+    expect(studio.changed, {56});
+    await studio.store(1);
+    final saved = await reopen();
+    addTearDown(saved.dispose);
+    final library = saved.library;
+    expect(library.presets.first.displayName, 'Empty preset');
+    expect(library.presets[1].name, isNull);
+    expect(library.presets[1].displayName, 'No name');
+    expect(library.presets[1].toSysex()[56], 126);
+    expect(
+      library.presets[1].copyWith(name: 'Empty preset').displayName,
+      'Empty preset',
+    );
+  });
+
   for (final useSimulator in [false, true]) {
     final mode = useSimulator ? 'Simulator' : 'APP';
+    test(
+      '$mode keeps the first level step when its CC projection is zero',
+      () async {
+        if (useSimulator) await studio.switchConnection(true);
+        final editor = studio.buffer;
+        for (final (level, toggle) in [(1, 52), (28, 53), (29, 54)]) {
+          studio.editNativeLevel(level, 0);
+          studio.edit(toggle, 0);
+          studio.editNativeLevel(level, 1);
+          expect(editor.values[level], 0);
+          expect(editor.rawValues[level], 1);
+          expect(editor.values[toggle], 127);
+        }
+        await studio.store(1);
+        studio.recall(0);
+        studio.recall(1);
+        for (final level in [1, 28, 29]) {
+          expect(editor.rawValues[level], 1);
+        }
+      },
+    );
+    test(
+      '$mode stores exact modulation rates and ignores CC26 aliases',
+      () async {
+        if (useSimulator) await studio.switchConnection(true);
+        final editor = studio.buffer;
+        final before = editor.rawValues[12]!;
+        final bypass = editor.values[52];
+        final depth = editor.rawValues[1];
+        studio.edit(26, editor.values[26]! ^ 1);
+        expect(studio.changed, isEmpty);
+        expect(editor.toneRevert, isNull);
+        final type = (before ~/ 64 + 1) % 4;
+        final rate = (before % 64) ^ 1;
+        studio.edit(26, modulationRateControl(rate));
+        studio.edit(12, type * 32);
+        final expected = type * 64 + rate;
+        expect(editor.rawValues[12], expected);
+        expect(editor.values[52], bypass);
+        expect(editor.rawValues[1], depth);
+        studio.arm();
+        await studio.store(1);
+        studio.recall(0);
+        studio.recall(1);
+        expect(editor.rawValues[12], expected);
+        expect(editor.values[26], modulationRateControl(rate));
+        if (!useSimulator) {
+          final saved = await reopen();
+          addTearDown(saved.dispose);
+          expect(saved.library.presets[1].toSysex()[12], expected);
+        }
+      },
+    );
+
+    test('$mode edits, reverts and stores the low bit of Delay Time', () async {
+      if (useSimulator) await studio.switchConnection(true);
+      final editor = studio.buffer;
+      final original = {...editor.rawValues, 4: 106, 28: 137};
+      editor.loadRaw(original);
+      final bypass = editor.values[53];
+      studio.arm();
+      studio.editDelayTime(107);
+      expect(studio.storing, isFalse);
+      expect(editor.values[4], 53);
+      expect(editor.values[53], bypass);
+      expect(editor.rawValues, {...original, 4: 107});
+      expect(editor.toneRevert!.controls, [4]);
+      expect(editor.toneRevert!.preview, contains('600 ms → 595 ms'));
+      await editor.revertTone(editor.toneRevert!);
+      expect(editor.rawValues, original);
+      await editor.revertTone(editor.toneRevert!);
+      expect(editor.rawValues[4], 107);
+      if (useSimulator) {
+        await editor.refresh();
+        expect(editor.rawValues[4], 107);
+      }
+      studio.edit(27, 37);
+      studio.arm();
+      await studio.store(1);
+      studio.recall(0);
+      studio.recall(1);
+      expect(studio.buffer.rawValues[4], 107);
+      if (!useSimulator) {
+        final saved = await reopen();
+        addTearDown(saved.dispose);
+        expect(saved.library.presets[1].toSysex()[4], 107);
+      }
+    });
+
+    test(
+      '$mode Store recalls bypassed effects at zero and retains active levels',
+      () async {
+        if (useSimulator) await studio.switchConnection(true);
+        final editor = studio.buffer;
+        final raw = {
+          ...editor.rawValues,
+          1: 1,
+          28: 137,
+          29: 253,
+          4: 99,
+          12: 127,
+          27: 101,
+        };
+        for (var mask = 0; mask < 8; mask++) {
+          editor.loadRaw(raw);
+          final expected = {...raw};
+          for (final (level, toggle, bit) in [
+            (1, 52, 1),
+            (28, 53, 2),
+            (29, 54, 4),
+          ]) {
+            if (mask & bit == 0) continue;
+            studio.edit(toggle, 0);
+            expected[level] = 0;
+          }
+          studio.arm();
+          expect(
+            editor.rawValues,
+            raw,
+            reason: 'Arming must retain the audible draft',
+          );
+          await studio.store(mask + 1);
+          studio.recall(0);
+          studio.recall(mask + 1);
+          expect(editor.rawValues, expected, reason: 'bypass mask $mask');
+          for (final (toggle, bit) in [(52, 1), (53, 2), (54, 4)]) {
+            expect(editor.values[toggle], mask & bit == 0 ? 127 : 0);
+          }
+          if (!useSimulator) {
+            final saved = await reopen();
+            addTearDown(saved.dispose);
+            expect(saved.library.presets[mask + 1].toSysex(), expected);
+          }
+        }
+      },
+    );
+
+    test(
+      '$mode Compare copies the saved preset despite a bypassed draft',
+      () async {
+        if (useSimulator) await studio.switchConnection(true);
+        studio.buffer.loadRaw({...studio.buffer.rawValues, 29: 139});
+        await studio.store(1);
+        final original = studio.buffer.rawValues;
+        studio.edit(54, 0);
+        studio.compare();
+        studio.arm();
+        await studio.store(2);
+        expect(studio.buffer.rawValues, original);
+        studio.recall(1);
+        expect(studio.buffer.rawValues, original);
+      },
+    );
+
     test(
       '$mode keeps exact native EQ and independent Power Soak across presets',
       () async {
@@ -96,6 +281,10 @@ void main() {
         editor.loadRaw({...editor.rawValues, 24: 103, 25: 212, 30: soak});
         studio.recall(1);
         final held = editor.rawValues;
+        expect(studio.changed.intersection({24, 25, 30}), isEmpty);
+        studio.globalSoak = false;
+        expect(studio.changed.intersection({24, 25, 30}), {30});
+        studio.globalSoak = true;
         await editor.revertTone(editor.toneRevert!);
         expect(editor.rawValues, target);
         await editor.revertTone(editor.toneRevert!);
@@ -186,20 +375,21 @@ void main() {
     },
   );
 
-  test(
-    'APP Reverb knob enables bypassed reverb and zero disables it',
-    () async {
-      studio.edit(54, 0);
-      studio.edit(29, 77);
-      expect(studio.values[54], 127);
-      studio.edit(54, 0);
-      expect(studio.values[29], 77);
-      studio.edit(29, 76);
-      expect(studio.values[54], 127);
-      studio.edit(29, 0);
-      expect(studio.values[54], 0);
-    },
-  );
+  for (final (level, toggle) in [(1, 52), (28, 53), (29, 54)]) {
+    test('APP level $level enables its own effect and zero bypasses it', () {
+      studio.edit(toggle, 0);
+      studio.edit(level, 77);
+      expect(studio.values[toggle], 127);
+      studio.edit(toggle, 0);
+      expect(studio.values[level], 77);
+      studio.edit(level, 77);
+      expect(studio.values[toggle], 0);
+      studio.edit(level, 76);
+      expect(studio.values[toggle], 127);
+      studio.edit(level, 0);
+      expect(studio.values[toggle], 0);
+    });
+  }
 
   test(
     'copying an older capture cannot promote it to comparison baseline',
@@ -270,6 +460,80 @@ void main() {
       expect(catalog.library.presets[127].name, 'Lead');
     },
   );
+
+  test(
+    'activating the current bank keeps the APP slot, draft and undo',
+    () async {
+      studio.recall(7);
+      final original = studio.values[56];
+      studio.edit(56, 99);
+      final undo = studio.app.toneRevert!;
+      await studio.saveCommit(
+        LibrarySave(
+          index: studio.catalog.index,
+          title: studio.catalog.library.name,
+          entries: const [],
+          activateOnly: true,
+        ),
+        studio.catalog.items,
+      );
+      expect(studio.slot, 7);
+      expect(studio.values[56], 99);
+      await studio.app.revertTone(undo);
+      expect(studio.values[56], original);
+    },
+  );
+
+  test(
+    'renaming disarms Store before saving the new name and author',
+    () async {
+      studio.edit(56, 99);
+      studio.arm();
+      final saving = studio.rename(name: 'Encore', author: 'Guest');
+      expect(studio.storing, isFalse);
+      await saving;
+      studio.arm();
+      await studio.store(0);
+      final saved = await reopen();
+      addTearDown(saved.dispose);
+      final preset = saved.library.presets.first;
+      expect(preset.name, 'Encore');
+      expect(preset.author, 'Guest');
+      expect(preset.values[56], 99);
+    },
+  );
+
+  test('a later slot and armed Store survive a pending rename', () async {
+    studio.arm();
+    final saving = studio.rename(author: 'Guest');
+    studio.recall(7);
+    studio.arm();
+    await saving;
+    expect(studio.slot, 7);
+    expect(studio.storing, isTrue);
+    expect(studio.catalog.library.presets.first.author, 'Guest');
+  });
+
+  test('changing either side of Compare cancels the old Store source', () {
+    studio.edit(56, 99);
+    studio.arm();
+    studio.compare();
+    expect(studio.storing, isFalse);
+    studio.arm();
+    studio.compare();
+    expect(studio.storing, isFalse);
+    expect(studio.values[56], 99);
+  });
+
+  test('Compare survives completion of a prior unarmed APP Store', () async {
+    studio.edit(56, 99);
+    final saving = studio.store(7);
+    studio.compare();
+    await saving;
+    expect(studio.slot, 0);
+    expect(studio.comparing, isTrue);
+    expect(studio.catalog.library.presets[7].values[56], 99);
+  });
 
   test('new edits supersede an armed or in-flight APP Store', () async {
     studio.edit(56, 99);
@@ -407,6 +671,68 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets(
+    'AMP displays the matching stored label without changing metadata',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1024, 748));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await studio.switchConnection(true);
+      final original = studio.amp.rawBank[0]!;
+      ownedByRemote = true;
+      await tester.pumpWidget(MaterialApp(home: Remote(studio: studio)));
+      String title() =>
+          tester.widget<AmpDisplay>(find.byType(AmpDisplay).first).text;
+      expect(title(), 'AMP 1A');
+      await tester.runAsync(
+        () => studio.catalog.store(
+          0,
+          Gm40Preset.fromSysex(original, name: 'Stage'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(title(), 'Stage');
+      studio.editNativeLevel(21, original[21]! ^ 1);
+      await tester.pumpAndSettle();
+      expect(title(), 'Stage', reason: 'unsaved dials do not relabel a slot');
+      await studio.store(0);
+      await tester.pumpAndSettle();
+      expect(title(), 'AMP 1A');
+      expect(studio.catalog.library.presets.first.name, 'Stage');
+      expect(studio.catalog.library.presets.first.toSysex(), original);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('Remote converts typed tempo to the closest native delay', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1024, 748));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    ownedByRemote = true;
+    studio.app.loadRaw({...studio.app.rawValues, 4: 106});
+    await tester.pumpWidget(MaterialApp(home: Remote(studio: studio)));
+    for (final (bpm, code, ms) in [
+      (100, 107, 600),
+      (510, 13, 118),
+      (44, 255, 1360),
+      (1176, 0, 51),
+    ]) {
+      await tester.tap(find.byType(AmpDisplay).at(2));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), '$bpm');
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(studio.app.rawValues[4], code);
+      expect(studio.delayMs, ms);
+      expect(
+        tester
+            .widgetList<SegmentText>(find.byType(SegmentText))
+            .map((s) => s.text),
+        contains('$bpm'),
+      );
+    }
+  });
 
   testWidgets('front panel opens global settings and library manager', (
     tester,

@@ -1,10 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../library/comparison.dart';
+import '../library/generated_title.dart';
 import 'bank_comparison.dart';
 import '../storage/catalog.dart';
 import '../storage/exchange.dart';
 import 'catalogue.dart';
+import 'import_memory.dart';
 import 'legacy_import_dialog.dart';
 
 /// Selecting a library returns to the front panel. Manage opens a staged
@@ -15,8 +17,10 @@ class Memories extends StatefulWidget {
     required this.catalog,
     this.appMemory,
     this.appSlot,
+    this.onExportSelection = exportMemories,
   }) : assert((appMemory == null) == (appSlot == null));
   final Catalog catalog;
+  final Future<bool> Function(BuildContext, List<Memory>) onExportSelection;
 
   /// The editor's APP selection when the Library was opened. Only this
   /// memory uses that slot. All others export their own saved active slot.
@@ -31,6 +35,8 @@ class _MemoriesState extends State<Memories> {
   Catalog get catalog => widget.catalog;
   bool _busy = false;
   bool _reordering = false;
+  bool _selecting = false;
+  final _selected = <String, Memory>{};
   late Memory? _appMemory = widget.appMemory;
 
   int _exportSlot(Memory row) => identical(row, _appMemory)
@@ -54,7 +60,8 @@ class _MemoriesState extends State<Memories> {
         content: TextFormField(
           initialValue: initial,
           autofocus: true,
-          maxLength: 80,
+          // A title from a valid archive may exceed the new-name limit.
+          maxLength: initial.characters.length.clamp(80, 1024),
           onChanged: (s) => value = s,
           onFieldSubmitted: (s) => Navigator.pop(dialog, s.trim()),
         ),
@@ -73,7 +80,7 @@ class _MemoriesState extends State<Memories> {
   }
 
   Future<void> _reorder(int from, int to) async {
-    if (_busy || _reordering) return;
+    if (_busy || _reordering || _selecting) return;
     _reordering = true;
     try {
       await catalog.reorder(from, to);
@@ -88,7 +95,7 @@ class _MemoriesState extends State<Memories> {
   }
 
   Future<void> _run(String action, [Memory? row]) async {
-    if (_busy) return;
+    if (_busy || _selecting) return;
     if (action == 'Move up' || action == 'Move down') {
       final from = catalog.items.indexOf(row!);
       final to = from + (action == 'Move up' ? -1 : 1);
@@ -112,7 +119,10 @@ class _MemoriesState extends State<Memories> {
                 ? 'New memory'
                 : action == 'Rename'
                 ? library.name
-                : '${library.name} (1)',
+                : availableTitle(
+                    library.name,
+                    catalog.items.map((item) => item.library.name),
+                  ),
           );
           if (!mounted || name == null || name.isEmpty) return;
           if (action == 'Rename') {
@@ -163,8 +173,8 @@ class _MemoriesState extends State<Memories> {
             ),
           );
         case 'Import':
-          final memory = await importMemory();
-          if (mounted && memory != null) await catalog.add(memory);
+          final memory = await chooseMemoryForImport(context);
+          if (mounted && memory != null) await catalog.addImported(memory);
         case 'Export':
         case 'Export .gm40':
         case 'Export preset .gmp':
@@ -199,19 +209,190 @@ class _MemoriesState extends State<Memories> {
     }
   }
 
+  void _endSelection() {
+    _selected.clear();
+    _selecting = false;
+  }
+
+  String? _exportOnlyReason(Memory row) {
+    if (identical(row, catalog.current) || identical(row, _appMemory)) {
+      return 'Active • Export only';
+    }
+    if (row.backup) return 'Backup • Export only';
+    if (row.library.readOnly) return 'Read only • Export only';
+    return null;
+  }
+
+  int _deletionIndex(CatalogRef ref) {
+    final position = catalog.indexOfRef(ref);
+    if (_exportOnlyReason(ref.memory) != null) {
+      throw StateError('Cannot delete an active or protected memory.');
+    }
+    return position;
+  }
+
+  Future<bool?> _reviewDeletion(List<CatalogRef> refs) {
+    final titles = [
+      for (final ref in refs)
+        '${_deletionIndex(ref) + 1}. ${ref.memory.library.name}',
+    ];
+    return showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        scrollable: true,
+        title: Text(
+          refs.length == 1
+              ? 'Delete 1 memory?'
+              : 'Delete ${refs.length} memories?',
+        ),
+        content: Text(
+          '${titles.join('\n')}\n\nA read-only recovery copy of each memory will remain in the Library.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: Text('Delete ${refs.length}'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _runSelection(
+    List<CatalogRef> refs, {
+    required bool delete,
+  }) async {
+    if (_busy || !_selecting || refs.isEmpty) return;
+    setState(() => _busy = true);
+    var deleted = 0;
+    try {
+      if (delete) {
+        if (await _reviewDeletion(refs) != true || !mounted) return;
+        // Reject a stale review before the first write. Each archive shifts
+        // positions, so resolve the original revision again before each call.
+        refs.forEach(_deletionIndex);
+        for (final ref in refs) {
+          if (!mounted) return;
+          await catalog.archive(_deletionIndex(ref));
+          deleted++;
+          _selected.remove(ref.key);
+        }
+      } else {
+        refs.forEach(catalog.indexOfRef);
+        final exported = await widget.onExportSelection(context, [
+          for (final ref in refs) ref.memory,
+        ]);
+        if (!exported) return;
+      }
+      _endSelection();
+    } catch (error) {
+      if (mounted) {
+        final progress = delete ? 'Deleted $deleted of ${refs.length}. ' : '';
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$progress$error')));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Widget _selection(BuildContext context, Widget? child) {
+    // Keys follow reorders. A replacement at the same key is never checked.
+    final refs = List.generate(catalog.items.length, catalog.refAt);
+    bool checked(CatalogRef ref) => identical(_selected[ref.key], ref.memory);
+    final chosen = refs.where(checked).toList();
+    final enabled = !_busy && chosen.isNotEmpty;
+    final deletable = chosen.every(
+      (ref) => _exportOnlyReason(ref.memory) == null,
+    );
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        title: Text('${chosen.length} selected'),
+        actions: [
+          TextButton(
+            onPressed: _busy ? null : () => setState(_endSelection),
+            child: const Text('Cancel'),
+          ),
+        ],
+      ),
+      body: ListView.builder(
+        itemCount: refs.length,
+        itemBuilder: (context, i) {
+          final ref = refs[i];
+          final reason = _exportOnlyReason(ref.memory);
+          return CheckboxListTile(
+            key: ValueKey(ref.key),
+            title: Text(ref.memory.library.name),
+            subtitle: reason == null ? null : Text(reason),
+            value: checked(ref),
+            onChanged: _busy
+                ? null
+                : (value) => setState(() {
+                    if (value == true) {
+                      _selected[ref.key] = ref.memory;
+                    } else {
+                      _selected.remove(ref.key);
+                    }
+                  }),
+          );
+        },
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Wrap(
+          alignment: WrapAlignment.spaceEvenly,
+          children: [
+            TextButton.icon(
+              icon: const Icon(Icons.delete_outline),
+              label: const Text('Delete'),
+              onPressed: enabled && deletable
+                  ? () => _runSelection(chosen, delete: true)
+                  : null,
+            ),
+            TextButton.icon(
+              icon: const Icon(Icons.ios_share),
+              label: const Text('Export'),
+              onPressed: enabled
+                  ? () => _runSelection(chosen, delete: false)
+                  : null,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => PopScope(
     // Keep the editor behind this route until active selection is durable.
-    canPop: !_busy,
-    child: ExcludeFocus(excluding: _busy, child: _library(context)),
+    canPop: !_busy && !_selecting,
+    onPopInvokedWithResult: (popped, _) {
+      if (!popped && !_busy && _selecting) setState(_endSelection);
+    },
+    child: ExcludeFocus(
+      excluding: _busy,
+      child: _selecting
+          ? ListenableBuilder(listenable: catalog, builder: _selection)
+          : _library(context),
+    ),
   );
 
   Widget _library(BuildContext context) => Scaffold(
     backgroundColor: Colors.black,
     appBar: AppBar(
       centerTitle: true,
+      titleSpacing: 4,
       title: const Text('Library'),
       actions: [
+        TextButton(
+          onPressed: _busy ? null : () => setState(() => _selecting = true),
+          child: const Text('Select'),
+        ),
         IconButton(
           tooltip: 'Preset catalogue',
           icon: const Icon(Icons.library_music_outlined),

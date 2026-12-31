@@ -2,6 +2,8 @@
 
 You can contribute without an amplifier, an official app installation or private captures. This repository builds the Deluxe 40 editor. See the [documentation index](docs/README.md) and [architecture](docs/architecture.md) for the project layout.
 
+For optional reverse engineering, follow the [installed GM40Remote workflow](docs/research.md#installed-app-inspection).
+
 ## Report a problem
 
 - For a reproducible bug, use the [defect form](.github/ISSUE_TEMPLATE/defect.yml) in **Issues → New issue**. Include the commit, platform, steps, expected behavior and actual result. Try the simulator if the problem can be reproduced offline.
@@ -52,12 +54,16 @@ The [workflow](.github/workflows/pull-request.yml) requires a public repository 
 Run the browser checks with Chrome installed.
 
 ```sh
-flutter --no-version-check test --no-pub --platform chrome test/browser/desktop_scroll.dart test/display_preferences_test.dart test/browser/storage_open.dart test/browser/transfer_journal.dart test/browser/web_midi.dart test/midi_test.dart test/transfer_test.dart test/midi_permit_test.dart
+flutter --no-version-check test --no-pub --platform chrome test/browser/*.dart test/backup_fidelity_test.dart test/gm36_memory_import_test.dart test/display_preferences_test.dart test/midi_test.dart test/transfer_test.dart test/midi_permit_test.dart
 ```
 
 With Playwright available to Node.js, run `node tool/test_web_instance.cjs` to check tab ownership, startup and recovery. After a [self-contained web build](docs/versioning.md#web-publishing), add `--built` to test library recovery, MIDI access, resizing and scrolling in the compiled editor. Both checks run locally.
 
 ## Licenses and distribution
+
+Batch export uses [archive 4.8.3](https://pub.dev/packages/archive/versions/4.8.3/license) with [posix 6.5.4](https://pub.dev/packages/posix/versions/6.5.4/license), both MIT licensed. Include both notices in the application license list.
+
+Feedback uses Flutter’s [url_launcher](https://pub.dev/packages/url_launcher) 6.3.3 and its platform plugins under BSD three-clause terms. The lockfile records the versions and archive hashes. Keep their notices in packaged builds.
 
 Keep the [MIT terms](LICENSE), [storage license](lib/storage/LICENSE) and [capture attribution](docs/capture-notice.txt) with the source. See [protocol provenance](docs/protocol.md#evidence-and-provenance) for permitted fixture use. The [icon generator](tool/generate_icons_test.dart) and [visual fixtures](test/goldens/README.md) use independent artwork.
 

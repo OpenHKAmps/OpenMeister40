@@ -1,8 +1,16 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import '../amp/parameters.dart'
+    show
+        delayCodeForMs,
+        delayMsForCode,
+        modulationRateControl,
+        nativeLevelFields;
+import '../amp/tap_tempo.dart';
 import 'amp_control.dart';
 import 'amp_display.dart';
 import 'amp_hardware.dart';
@@ -31,6 +39,8 @@ class AmpEditor extends StatefulWidget {
     super.key,
     required this.values,
     required this.onChange,
+    this.onDelayTime,
+    this.onNativeLevel,
     required this.slot,
     this.initialShowValues = true,
     this.onShowValues,
@@ -43,7 +53,8 @@ class AmpEditor extends StatefulWidget {
     required this.libraryName,
     required this.hardware,
     required this.onAction,
-    required this.onRename,
+    this.onRename,
+    this.editableName,
     this.author = '',
     this.authors = const [],
     this.onAuthor,
@@ -74,6 +85,13 @@ class AmpEditor extends StatefulWidget {
   final AmpFaceplate faceplate;
   final Map<int, int> values;
   final void Function(int, int) onChange;
+
+  /// Receives the native 0–255 Delay Time code. CC-only hosts omit this.
+  final ValueChanged<int>? onDelayTime;
+
+  /// Receives exact 0–255 codes for [nativeLevelFields]. Without a native
+  /// value for the field, the dial still adjusts via [onChange].
+  final void Function(int field, int code)? onNativeLevel;
   final int slot;
 
   /// A fresh edit-buffer report identifies a tone but no stored preset.
@@ -107,7 +125,14 @@ class AmpEditor extends StatefulWidget {
   /// A physical output selector opens a review instead of stepping on drag.
   /// Individual wattage labels still select their exact target for review.
   final VoidCallback? onReviewPower;
-  final ValueChanged<String> onRename;
+
+  /// Actual APP title, including an empty string when the LCD uses a
+  /// placeholder. Defaults to the displayed title when omitted.
+  final String? editableName;
+
+  /// Omit either callback to make that display read-only. AMP names and
+  /// authors are always read-only. Tapping either LCD still opens the list.
+  final ValueChanged<String>? onRename;
   final ValueChanged<String>? onAuthor;
   final Set<int> changed;
   final bool? speakerConnected;
@@ -117,7 +142,7 @@ class AmpEditor extends StatefulWidget {
   final int? delayMs;
 
   /// Native eight-bit SysEx values preserve percentage and tempo precision.
-  /// CC12 packs the modulation rate into its lower six bits.
+  /// Native parameter 12 packs the modulation rate into its lower six bits.
   final int? delayRaw8;
   final Map<int, int>? rawValues;
 
@@ -136,8 +161,8 @@ class _AmpEditorState extends State<AmpEditor> {
       ? widget.panelSlotHint
       : null;
 
-  // Browsing banks during an armed copy must never commit the old letter in
-  // the next bank. A destination is chosen only by letter, list or preset LCD.
+  // BANK stages a letter without recalling a sound. STORE stages PRESET
+  // changes too. Keep the upper LCD and all controls on the active tone.
   int? _pendingSlot;
   int? get _indicatorSlot => _slotKnown ? _displaySlot : _hint;
   int get _displaySlot => _pendingSlot ?? widget.slot;
@@ -153,24 +178,33 @@ class _AmpEditorState extends State<AmpEditor> {
         oldWidget.awaitingPanel != widget.awaitingPanel ||
         oldWidget.hardware != widget.hardware ||
         oldWidget.libraryName != widget.libraryName;
-    if (!widget.storing || targetChanged) _pendingSlot = null;
+    if (targetChanged ||
+        oldWidget.storing != widget.storing ||
+        oldWidget.connected != widget.connected ||
+        oldWidget.panelSlotHint != widget.panelSlotHint) {
+      _pendingSlot = null;
+    }
     if (targetChanged ||
         oldWidget.panelSlotHint != widget.panelSlotHint ||
         oldWidget.connected != widget.connected ||
         oldWidget.comparing != widget.comparing ||
         oldWidget.storing != widget.storing) {
-      _resetTempo();
+      _tempoHistory.reset();
+      // Do not carry the first tap or a pending drag into another tone or
+      // from Monitor into Live. Cancel the old dial gesture recognizers.
+      _toneGeneration++;
+      _drag.clear();
     }
   }
 
   void _browse() => setState(() => _menu = true);
 
-  void _step(int delta) {
+  void _step(int delta, {required bool bank}) {
     if (!_slotKnown) return _browse();
-    final next = _displaySlot + delta;
-    if (next < 0 || next >= widget.names.length) return;
-    if (widget.storing) {
-      setState(() => _pendingSlot = next);
+    if (widget.names.isEmpty) return;
+    final next = (_displaySlot + delta * (bank ? 4 : 1)) % widget.names.length;
+    if (bank || widget.storing) {
+      setState(() => _pendingSlot = next == widget.slot ? null : next);
     } else {
       _choose(next);
     }
@@ -179,18 +213,45 @@ class _AmpEditorState extends State<AmpEditor> {
   late bool _show = widget.initialShowValues;
   bool _menu = false;
   bool _info = false;
-  late final _tapClock = widget.createTapClock();
+  late final _tapClock = widget.createTapClock()..start();
+  final _tempoHistory = TapTempo();
+  int _toneGeneration = 0;
   final _drag = <int, double>{};
 
   int _raw(int cc) => widget.values[cc] ?? _panel.controls[cc]!.initial;
-  int _index(int cc) => _panel.controls[cc]!.indexFor(_raw(cc));
   int? get _delayCode => widget.delayRaw8 ?? widget.rawValues?[4];
+  bool _nativeDelay(int cc) =>
+      cc == 4 && _delayCode != null && widget.onDelayTime != null;
+
+  int? _nativeLevelCode(int cc) {
+    if (widget.onNativeLevel == null || !nativeLevelFields.contains(cc)) {
+      return null;
+    }
+    return widget.rawValues?[cc];
+  }
+
+  int _index(int cc) {
+    if (_nativeDelay(cc)) return _delayCode!;
+    if (_nativeLevelCode(cc) case final code?) return code;
+    if (cc == 26) {
+      final packed = widget.rawValues?[12];
+      return packed == null ? _raw(26) >> 1 : packed & 63;
+    }
+    return _panel.controls[cc]!.indexFor(_raw(cc));
+  }
+
+  int _maximum(int cc) {
+    if (_nativeDelay(cc) || _nativeLevelCode(cc) != null) return 255;
+    if (cc == 26) return 63;
+    final choices = _panel.controls[cc]!.choices;
+    return choices.isEmpty ? 127 : choices.length - 1;
+  }
 
   // Compute BPM before rounding to whole milliseconds. In particular, the
   // published 510 BPM tone (code 13) rounds to 118 ms but 60000 / 118 ≈ 508.
   double get _delayTime {
     final code = _delayCode;
-    if (code != null) return 51 + code * 1309 / 255;
+    if (code != null) return delayMsForCode(code);
     return ((widget.delayMs ?? 0) > 0
             ? widget.delayMs!
             : _panel.delayTime(_raw(4)))
@@ -201,59 +262,73 @@ class _AmpEditorState extends State<AmpEditor> {
 
   double _dialPosition(int cc) {
     final native = widget.rawValues;
-    if (cc == 26 && native?[12] != null) return (native![12]! & 0x3f) / 63;
-    if (cc == 4) {
-      // Visual fit to the 38 distinct delay codes in the historical factory
-      // preset images. The knee is inferred, and codes above 187 extrapolate.
-      // This affects only the marker angle. Time and MIDI remain linear.
-      final code = ((_delayTime - 51) * 255 / 1309).clamp(0.0, 255.0);
-      return code <= 134
-          ? 219 * code / (134 * 270)
-          : 1 - 51 * (255 - code) / (121 * 270);
-    }
+    if (cc == 26) return _index(cc) / 63;
+    if (cc == 4) return _panel.delayPosition(_delayTime);
     final code = native?[cc];
     return code == null ? _raw(cc) / 127 : code / 255;
   }
 
   void _act(EditorAction action) => widget.onAction(action);
 
+  // Compare displays the stored tone. A callback captured before entering
+  // Compare must not reach the draft, even after the user exits Compare.
+  bool get _editableTone => mounted && !_waiting && !widget.comparing;
+
+  VoidCallback? _toneAction(VoidCallback? action) {
+    if (!_editableTone || action == null) return null;
+    final generation = _toneGeneration;
+    return () {
+      if (_editableTone && generation == _toneGeneration) action();
+    };
+  }
+
+  ValueChanged<T>? _toneAdjustment<T>(ValueChanged<T> adjust) {
+    if (!_editableTone) return null;
+    final generation = _toneGeneration;
+    return (value) {
+      if (_editableTone && generation == _toneGeneration) adjust(value);
+    };
+  }
+
   void _set(int cc, int index) {
-    if (_waiting) return;
+    if (!_editableTone) return;
     final def = _panel.controls[cc]!;
-    final max = def.choices.isEmpty ? 127 : def.choices.length - 1;
-    final next = index.clamp(0, max);
+    final next = index.clamp(0, _maximum(cc));
     if (_index(cc) == next) return;
-    final raw = cc == 12
-        ? _panel.selectModulation(next, _raw(26))
-        : def.rawFor(next);
+    if (_nativeDelay(cc)) {
+      widget.onDelayTime!(next);
+      return;
+    }
+    if (_nativeLevelCode(cc) != null) {
+      widget.onNativeLevel!(cc, next);
+      return;
+    }
+    final raw = switch (cc) {
+      12 => _panel.selectModulation(next, modulationRateControl(_index(26))),
+      26 => modulationRateControl(next),
+      _ => def.rawFor(next),
+    };
     widget.onChange(cc, raw);
   }
 
   void _turn(int cc, double pixels) {
     final discrete = _panel.controls[cc]!.choices.isNotEmpty;
-    final value =
-        (_drag[cc] ?? _index(cc).toDouble()) + pixels / (discrete ? 32 : 1.35);
-    _drag[cc] = value.clamp(
-      0.0,
-      discrete ? (_panel.controls[cc]!.choices.length - 1).toDouble() : 127.0,
-    );
+    final max = _maximum(cc);
+    // Keep the drag distance constant across six-, seven- and eight-bit dials.
+    final pixelsPerStep = discrete ? 32 : 1.35 * 127 / max;
+    final value = (_drag[cc] ?? _index(cc).toDouble()) + pixels / pixelsPerStep;
+    _drag[cc] = value.clamp(0.0, max.toDouble());
     _set(cc, value.round());
   }
 
-  void _resetTempo() {
-    _tapClock
-      ..stop()
-      ..reset();
-  }
+  void _setDelayMs(double ms) => _set(
+    4,
+    _nativeDelay(4) ? delayCodeForMs(ms) : _panel.delayValue(ms.round()),
+  );
 
   void _tapTempo() {
-    final elapsed = _tapClock.elapsedMilliseconds;
-    _tapClock
-      ..reset()
-      ..start();
-    if (elapsed >= 51 && elapsed <= 1360) {
-      _set(4, _panel.delayValue(elapsed));
-    }
+    final delay = _tempoHistory.tapMilliseconds(_tapClock.elapsed);
+    if (delay != null) _setDelayMs(delay);
   }
 
   Future<void> _edit(
@@ -262,6 +337,7 @@ class _AmpEditorState extends State<AmpEditor> {
     ValueChanged<String> save, {
     bool tempo = false,
   }) async {
+    final generation = _toneGeneration;
     final slot = widget.slot;
     final memory = widget.hardware;
     final library = widget.libraryName;
@@ -270,7 +346,8 @@ class _AmpEditorState extends State<AmpEditor> {
       builder: (context) =>
           _Input(title: title, initial: initial, tempo: tempo),
     );
-    if (mounted &&
+    if (_editableTone &&
+        generation == _toneGeneration &&
         widget.slot == slot &&
         widget.hardware == memory &&
         widget.libraryName == library &&
@@ -281,8 +358,11 @@ class _AmpEditorState extends State<AmpEditor> {
 
   void _choose(int slot) {
     if (slot >= 0 && slot < widget.names.length) {
-      _resetTempo();
-      setState(() => _menu = false);
+      _tempoHistory.reset();
+      setState(() {
+        _menu = false;
+        if (!widget.storing) _pendingSlot = null;
+      });
       widget.onSelect(slot);
     }
   }
@@ -292,6 +372,11 @@ class _AmpEditorState extends State<AmpEditor> {
       : slot == widget.slot
       ? widget.author
       : '';
+
+  ValueChanged<String>? _metadataEditor(bool author) {
+    if (widget.hardware || !_slotKnown || !_editableTone) return null;
+    return author ? widget.onAuthor : widget.onRename;
+  }
 
   Widget _name(bool author) {
     if (!_slotKnown) {
@@ -311,15 +396,22 @@ class _AmpEditorState extends State<AmpEditor> {
       );
     }
     final name = author ? _author(widget.slot) : widget.names[widget.slot];
-    final save = author ? widget.onAuthor : widget.onRename;
+    final label = author ? 'Author' : 'Preset name';
     return AmpControl(
       key: ValueKey((widget.slot, widget.hardware, widget.libraryName, author)),
-      label: author ? 'Author' : 'Preset name',
+      label: label,
       value: name,
       onTap: () => setState(() => _menu = !_menu),
-      onHold: save == null
+      onHold: _metadataEditor(author) == null
           ? null
-          : () => _edit(author ? 'Author' : 'Preset name', name, save),
+          : _toneAction(
+              () => _edit(
+                label,
+                author ? name : widget.editableName ?? name,
+                // A library can become read-only while the dialog is open.
+                (text) => _metadataEditor(author)?.call(text),
+              ),
+            ),
       child: AmpDisplay(
         name,
         number: author ? null : widget.slot + 1,
@@ -338,12 +430,19 @@ class _AmpEditorState extends State<AmpEditor> {
         child: Opacity(opacity: .32, child: _cap(style, size)),
       );
 
+  // Adjacent codes can share a whole-number LCD reading, including 0 and 1.
+  // Describe every step distinctly without widening the faceplate readout.
+  String _levelDescription(int code) =>
+      '${(code * 100 / 255).toStringAsFixed(1)}%, $code of 255';
+
   Widget _dial(int cc, String caption) {
     final def = _panel.controls[cc]!;
-    final raw = _raw(cc);
+    final raw = _index(cc);
+    final nativeLevel = _nativeLevelCode(cc) != null;
     final position = _dialPosition(cc);
     final number = cc == 4 ? _delayTime.round() : (position * 100).round();
     return Column(
+      key: ValueKey((cc, _toneGeneration)),
       children: [
         _label(caption),
         const SizedBox(height: 6),
@@ -353,16 +452,27 @@ class _AmpEditorState extends State<AmpEditor> {
           AmpControl(
             key: ValueKey('cc-$cc'),
             label: def.label,
-            value: cc == 4 ? '$number ms' : '$number%',
-            stepDescription: (delta) {
-              final amount = (raw + delta).clamp(0, 127);
-              return cc == 4
-                  ? def.display(amount)
-                  : '${(amount * 100 / 127).round()}%';
-            },
-            onDrag: (delta) => _turn(cc, delta),
-            onDragEnd: () => _drag.remove(cc),
-            onAdjust: (delta) => _set(cc, raw + delta),
+            value: nativeLevel
+                ? _levelDescription(raw)
+                : cc == 4
+                ? '$number ms'
+                : '$number%',
+            stepDescription: widget.comparing
+                ? null
+                : (delta) {
+                    final amount = (raw + delta).clamp(0, _maximum(cc));
+                    if (nativeLevel) return _levelDescription(amount);
+                    if (_nativeDelay(cc)) {
+                      return '${delayMsForCode(amount).round()} ms';
+                    }
+                    return cc == 4
+                        ? def.display(amount)
+                        : '${(amount * 100 / _maximum(cc)).round()}%';
+                  },
+            onDrag: _toneAdjustment<double>((delta) => _turn(cc, delta)),
+            onDragEnd: _toneAction(() => _drag.remove(cc)),
+            onAdjust: _toneAdjustment<int>((delta) => _set(cc, raw + delta)),
+            onReset: _toneAction(() => _set(cc, 0)),
             child: SizedBox.square(
               dimension: 90,
               child: Stack(
@@ -400,20 +510,21 @@ class _AmpEditorState extends State<AmpEditor> {
         ? (widget.hardware ? 0 : 1)
         : _index(cc) - (power ? 1 : 0);
     final unavailable = !memory && _waiting;
-    final enabled =
+    final available =
         !unavailable && (!power || widget.speakerConnected != false);
-    void adjust(int step) {
-      if (memory) {
-        if ((index + step).clamp(0, 1) != index) _act(EditorAction.memory);
-      } else {
-        _set(cc, _index(cc) + step);
-      }
-    }
+    final ValueChanged<int>? adjust = memory
+        ? (step) {
+            if ((index + step).clamp(0, 1) != index) _act(EditorAction.memory);
+          }
+        : available
+        ? _toneAdjustment<int>((step) => _set(cc, _index(cc) + step))
+        : null;
+    final canDrag = !memory && adjust != null && review == null;
 
     // Each label and lamp is also a direct target. Keep the selector's
     // center available for stepping and dragging between adjacent choices.
     Widget target(int choice, Widget child) {
-      if (!enabled) return child;
+      if (adjust == null) return child;
       return MouseRegion(
         cursor: SystemMouseCursors.click,
         child: GestureDetector(
@@ -432,7 +543,7 @@ class _AmpEditorState extends State<AmpEditor> {
         ? 'Speaker Off'
         : _panel.controls[cc]!.display(_raw(cc));
     return Opacity(
-      opacity: enabled ? 1 : .48,
+      opacity: available ? 1 : .48,
       child: Stack(
         children: [
           for (var i = 0; i < choices; i++) ...[
@@ -464,7 +575,7 @@ class _AmpEditorState extends State<AmpEditor> {
                     key: ValueKey(memory ? 'memory' : 'cc-$cc'),
                     label: label,
                     value: value,
-                    stepDescription: !enabled || review != null
+                    stepDescription: adjust == null || review != null
                         ? null
                         : (delta) {
                             final options = memory
@@ -476,21 +587,25 @@ class _AmpEditorState extends State<AmpEditor> {
                               options.length - 1,
                             )];
                           },
-                    onTap: !enabled
+                    onTap: adjust == null
                         ? null
-                        : review ??
-                              (memory
-                                  ? () => _act(EditorAction.memory)
-                                  : () => _set(
-                                      cc,
-                                      (_index(cc) + 1) %
-                                          _panel.controls[cc]!.choices.length,
-                                    )),
-                    onAdjust: enabled && review == null ? adjust : null,
-                    onDrag: memory || !enabled || review != null
-                        ? null
-                        : (pixels) => _turn(cc, pixels),
-                    onDragEnd: () => _drag.remove(cc),
+                        : memory
+                        ? () => _act(EditorAction.memory)
+                        : _toneAction(
+                            review ??
+                                () => _set(
+                                  cc,
+                                  (_index(cc) + 1) %
+                                      _panel.controls[cc]!.choices.length,
+                                ),
+                          ),
+                    onAdjust: review == null ? adjust : null,
+                    onDrag: canDrag
+                        ? _toneAdjustment<double>((pixels) => _turn(cc, pixels))
+                        : null,
+                    onDragEnd: canDrag
+                        ? _toneAction(() => _drag.remove(cc))
+                        : null,
                     child: _cap(
                       HardwareStyle.selector,
                       92,
@@ -511,7 +626,7 @@ class _AmpEditorState extends State<AmpEditor> {
 
   Widget _toggle(int cc, String label, {bool above = false}) => _button(
     label,
-    () => _set(cc, 1 - _index(cc)),
+    _toneAction(() => _set(cc, 1 - _index(cc))),
     available: !_waiting,
     active: _index(cc) == 1,
     above: above,
@@ -523,7 +638,7 @@ class _AmpEditorState extends State<AmpEditor> {
     VoidCallback? onTap, {
     bool above = false,
     bool available = true,
-    bool active = false,
+    bool? active,
     bool changed = false,
     VoidCallback? onHold,
     String? description,
@@ -531,7 +646,7 @@ class _AmpEditorState extends State<AmpEditor> {
     final cap = _cap(
       HardwareStyle.switchCap,
       32,
-      active: available && active,
+      active: available && active == true,
       changed: available && changed,
     );
     return AmpControl(
@@ -547,9 +662,11 @@ class _AmpEditorState extends State<AmpEditor> {
       label: description ?? label.replaceAll('\n', ' '),
       value: !available
           ? 'Awaiting panel'
+          : active == null
+          ? null
           : active
           ? 'On'
-          : null,
+          : 'Off',
       onTap: available ? onTap : null,
       onHold: onHold,
       child: above
@@ -579,9 +696,11 @@ class _AmpEditorState extends State<AmpEditor> {
       : AmpControl(
           label: 'Beats per minute',
           value: '$_bpm',
-          onTap: () => _edit('Beats per minute', '$_bpm', (text) {
-            _set(4, _panel.delayValue((60000 / int.parse(text)).round()));
-          }, tempo: true),
+          onTap: _toneAction(
+            () => _edit('Beats per minute', '$_bpm', (text) {
+              _setDelayMs(60000 / int.parse(text));
+            }, tempo: true),
+          ),
           child: AmpDisplay('$_bpm', grain: _panel.grainyDisplay),
         );
 
@@ -661,7 +780,7 @@ class _AmpEditorState extends State<AmpEditor> {
   );
 
   Widget _revert() {
-    final tap = _waiting || widget.storing ? null : widget.onRevert;
+    final tap = widget.storing ? null : _toneAction(widget.onRevert);
     final label = widget.redo ? 'REDO' : 'REVERT';
     final preview = widget.revertPreview ?? 'No changes available to revert';
     // A changed target cancels any press that started on the previous tone.
@@ -712,7 +831,9 @@ class _AmpEditorState extends State<AmpEditor> {
           9,
           16,
           16,
-          _led(i == _indicatorSlot?.remainder(4)),
+          _pendingSlot != null && i == _indicatorSlot?.remainder(4)
+              ? const _PendingPedalLight()
+              : _led(i == _indicatorSlot?.remainder(4)),
         ),
         _center(
           _pedalCenters[i],
@@ -721,7 +842,13 @@ class _AmpEditorState extends State<AmpEditor> {
           60,
           AmpControl(
             label: 'Preset ${'ABCD'[i]}',
-            value: i == _indicatorSlot?.remainder(4) ? 'Selected' : null,
+            value: i != _indicatorSlot?.remainder(4)
+                ? null
+                : _pendingSlot != null
+                ? 'Pending, bank ${_displaySlot ~/ 4 + 1}'
+                : _slotKnown
+                ? 'Selected'
+                : 'Reported by amp',
             onTap: _slotKnown
                 ? () => _choose(_displaySlot ~/ 4 * 4 + i)
                 : _browse,
@@ -742,7 +869,11 @@ class _AmpEditorState extends State<AmpEditor> {
           // Keep the recognizer and Shift+Enter binding while armed. A
           // consumed hold must neither store the old slot nor cancel by tap.
           onHold: () {
-            if (!widget.storing) _act(EditorAction.storeHold);
+            // A blinking bank is a preview. Never overwrite the still-active
+            // slot while the lower display is pointing at another destination.
+            if (!widget.storing && _pendingSlot == null) {
+              _act(EditorAction.storeHold);
+            }
           },
         ),
       ),
@@ -807,7 +938,7 @@ class _AmpEditorState extends State<AmpEditor> {
             55,
             _button(
               delta < 0 ? 'DOWN' : 'UP',
-              () => _step(delta * amount),
+              () => _step(delta, bank: bank),
               above: true,
               description: '$label ${delta < 0 ? 'DOWN' : 'UP'}',
             ),
@@ -847,7 +978,7 @@ class _AmpEditorState extends State<AmpEditor> {
         44,
         _button(
           '',
-          () {
+          _toneAction(() {
             if (widget.onReviewPower != null) {
               if (_index(30) == 0) {
                 widget.onReviewPower!();
@@ -857,9 +988,10 @@ class _AmpEditorState extends State<AmpEditor> {
             } else if (widget.speakerConnected != false) {
               _set(30, _index(30) == 0 ? 1 : 0);
             }
-          },
+          }),
           available: !_waiting,
           active: _index(30) == 0,
+          changed: widget.comparing && widget.changed.contains(30),
           description: 'Speaker off',
         ),
       ),
@@ -901,7 +1033,12 @@ class _AmpEditorState extends State<AmpEditor> {
             291.5,
             80,
             58,
-            _button('TAP TEMPO', _tapTempo, above: true, available: !_waiting),
+            _button(
+              'TAP TEMPO',
+              _toneAction(_tapTempo),
+              above: true,
+              available: !_waiting,
+            ),
           ),
           _at(622.5, 257, 90, 114, _dial(26, 'RATE')),
           _at(723.5, 257, 90, 114, _dial(1, 'INTENSITY')),
@@ -1012,13 +1149,20 @@ class _AmpEditorState extends State<AmpEditor> {
               bindings: {
                 const SingleActivator(LogicalKeyboardKey.escape): () =>
                     setState(() {
+                      if (!_info && !widget.storing) {
+                        _pendingSlot = null;
+                      }
                       _menu = false;
                       _info = false;
                     }),
               },
-              child: wide
-                  ? SizedBox.expand(child: FittedBox(child: _desktop()))
-                  : _compact(),
+              child: Focus(
+                skipTraversal: true,
+                autofocus: true,
+                child: wide
+                    ? SizedBox.expand(child: FittedBox(child: _desktop()))
+                    : _compact(),
+              ),
             );
           },
         ),
@@ -1085,7 +1229,7 @@ class _AmpEditorState extends State<AmpEditor> {
                       58,
                       _button(
                         'TAP TEMPO',
-                        _tapTempo,
+                        _toneAction(_tapTempo),
                         above: true,
                         available: !_waiting,
                       ),
@@ -1231,6 +1375,51 @@ Widget _cap(
 
 Widget _led(bool on) =>
     Center(child: _cap(HardwareStyle.led, on ? 15 : 8, active: on));
+
+/// Only this lamp repaints while browsing. Reduced motion uses a steady ring.
+class _PendingPedalLight extends StatefulWidget {
+  const _PendingPedalLight();
+
+  @override
+  State<_PendingPedalLight> createState() => _PendingPedalLightState();
+}
+
+class _PendingPedalLightState extends State<_PendingPedalLight> {
+  Timer? _blink;
+  bool _lit = true;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _blink?.cancel();
+    _blink = null;
+    if (TickerMode.valuesOf(context).enabled &&
+        !MediaQuery.disableAnimationsOf(context)) {
+      _blink = Timer.periodic(const Duration(milliseconds: 500), (_) {
+        setState(() => _lit = !_lit);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _blink?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => RepaintBoundary(
+    child: _blink != null
+        ? _led(_lit)
+        : DecoratedBox(
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(color: Colors.white),
+            ),
+            child: _led(true),
+          ),
+  );
+}
 
 class _Input extends StatefulWidget {
   const _Input({

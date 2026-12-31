@@ -154,6 +154,30 @@ void main() {
         source[i],
   ];
 
+  test('Store projects bypassed Delay only into the reviewed slot and preserves the raw backup', () async {
+    final peer = _Peer();
+    await peer.connect();
+    final studio = peer.studio;
+    await studio.catalog.add(fromDump(_report(source), 'APP source'));
+    studio.openLibrary();
+    studio.recall(17);
+    studio.edit(53, 0);
+    studio.arm();
+    final review = await studio.reviewBank(destination: 7);
+    final expected = original.toList();
+    expected[7] = _store(source[17], original[7])
+      ..[16] = 0
+      ..[17] = 0;
+    expect(review.plan.before, _report(original));
+    expect(review.plan.target, _report(expected));
+    expect(review.plan.slots, [7]);
+    await review.commit((_) {});
+    peer.checkExchange(expected, [7]);
+    expect(studio.catalog.current.dump, _report(source));
+    final restore = await studio.reviewBank();
+    expect(restore.plan.target, _report(source));
+  });
+
   test('each Store writes only the reviewed destination and retains its opaque fields', () async {
     final peer = _Peer();
     await peer.connect();

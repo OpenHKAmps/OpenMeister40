@@ -99,7 +99,7 @@ jobs:
         if: matrix.check == 'tests'
         run: |
           set -euo pipefail
-          flutter --no-version-check test --no-pub -j 1 --platform chrome test/display_preferences_test.dart test/browser/storage_open.dart test/browser/transfer_journal.dart test/browser/web_midi.dart test/midi_test.dart test/transfer_test.dart test/midi_permit_test.dart
+          flutter --no-version-check test --no-pub --platform chrome test/browser/*.dart test/backup_fidelity_test.dart test/gm36_memory_import_test.dart test/display_preferences_test.dart test/midi_test.dart test/transfer_test.dart test/midi_permit_test.dart
 
       - name: Build OpenMeister (Deluxe 40) and check its debug output
         if: matrix.check != 'tests' && matrix.check != 'macos'

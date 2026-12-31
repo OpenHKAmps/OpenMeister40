@@ -1,5 +1,16 @@
 import 'package:flutter/widgets.dart' show StringCharacters;
 
+/// Suggest a distinct label without adding another date to a backup title.
+/// Names remain editable. Record identity always comes from the catalog.
+String availableTitle(String title, Iterable<String> existing) {
+  final used = existing.toSet();
+  if (!used.contains(title)) return title;
+  for (var copy = 1; ; copy++) {
+    final candidate = generatedTitle(title, suffix: ' ($copy)');
+    if (!used.contains(candidate)) return candidate;
+  }
+}
+
 /// Reserve archive space for a generated label, preserving whole graphemes.
 /// The source title itself remains unchanged.
 String generatedTitle(String name, {String prefix = '', String suffix = ''}) {

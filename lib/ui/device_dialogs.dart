@@ -387,83 +387,112 @@ extension _DeviceDialogs on _RemoteState {
     var omni = config.omni!;
     var eq = config.globalEq;
     var soak = config.globalSoak;
-    final proceed = await showDialog<bool>(
+    var defaults = false;
+    final review = await showDialog<SettingsReview>(
       context: context,
       builder: (dialog) => StatefulBuilder(
-        builder: (dialog, update) => SimpleDialog(
-          title: const Text('Amplifier settings'),
-          children: [
-            ListTile(
-              title: const SettingLabel('MIDI channel', SettingHelp.ampChannel),
-              trailing: DropdownButton<int>(
-                value: channel,
-                items: [
-                  for (var i = 1; i <= 16; i++)
-                    DropdownMenuItem(value: i, child: Text('$i')),
+        builder: (dialog, update) => defaults
+            ? AmpDefaults(
+                channel: config.midiChannel!,
+                omni: config.omni!,
+                globalEq: config.globalEq,
+                globalSoak: config.globalSoak,
+                canChangeSoak: midi.allowsGlobalSoak,
+                onBack: () => update(() => defaults = false),
+              )
+            : SimpleDialog(
+                title: const Text('Amplifier settings'),
+                children: [
+                  ListTile(
+                    title: const SettingLabel(
+                      'MIDI channel',
+                      SettingHelp.ampChannel,
+                    ),
+                    trailing: DropdownButton<int>(
+                      value: channel,
+                      items: [
+                        for (var i = 1; i <= 16; i++)
+                          DropdownMenuItem(value: i, child: Text('$i')),
+                      ],
+                      onChanged: (v) => update(() => channel = v!),
+                    ),
+                  ),
+                  SwitchListTile(
+                    title: const SettingLabel('Omni mode', SettingHelp.ampOmni),
+                    value: omni,
+                    onChanged: (v) => update(() => omni = v),
+                  ),
+                  if (allowPower) ...[
+                    SwitchListTile(
+                      title: const SettingLabel(
+                        'Global power amp EQ',
+                        SettingHelp.eq,
+                      ),
+                      value: eq,
+                      onChanged: (v) => update(() => eq = v),
+                    ),
+                    SwitchListTile(
+                      title: const SettingLabel(
+                        'Global power soak',
+                        SettingHelp.soak,
+                      ),
+                      value: soak,
+                      onChanged: (v) => update(() => soak = v),
+                    ),
+                  ],
+                  TextButton(
+                    onPressed:
+                        channel != config.midiChannel ||
+                            omni != config.omni ||
+                            eq != config.globalEq ||
+                            soak != config.globalSoak
+                        ? () => Navigator.pop(dialog, SettingsReview.edits)
+                        : null,
+                    child: const Text('Review changes'),
+                  ),
+                  TextButton(
+                    onPressed: () => update(() => defaults = true),
+                    child: const Text('Review amp defaults'),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.pop(dialog),
+                    child: const Text('Cancel'),
+                  ),
                 ],
-                onChanged: (v) => update(() => channel = v!),
               ),
-            ),
-            SwitchListTile(
-              title: const SettingLabel('Omni mode', SettingHelp.ampOmni),
-              value: omni,
-              onChanged: (v) => update(() => omni = v),
-            ),
-            if (allowPower) ...[
-              SwitchListTile(
-                title: const SettingLabel(
-                  'Global power amp EQ',
-                  SettingHelp.eq,
-                ),
-                value: eq,
-                onChanged: (v) => update(() => eq = v),
-              ),
-              SwitchListTile(
-                title: const SettingLabel(
-                  'Global power soak',
-                  SettingHelp.soak,
-                ),
-                value: soak,
-                onChanged: (v) => update(() => soak = v),
-              ),
-            ],
-            TextButton(
-              onPressed:
-                  channel != config.midiChannel ||
-                      omni != config.omni ||
-                      eq != config.globalEq ||
-                      soak != config.globalSoak
-                  ? () => Navigator.pop(dialog, true)
-                  : null,
-              child: const Text('Review changes'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(dialog),
-              child: const Text('Cancel'),
-            ),
-          ],
-        ),
       ),
     );
-    if (!mounted || proceed != true) return;
+    if (!mounted || review == null) return;
     checkRoute();
     // Reachability polls replace the report object even when all four
     // bytes, including the speaker jack and other status bits, are unchanged.
     if (!listEquals(amp.config?.bytes, config.bytes)) {
       throw StateError('Settings changed. Read again.');
     }
+    if (review == SettingsReview.defaultEq ||
+        review == SettingsReview.defaultSoak) {
+      return _reviewGlobalMode(
+        eq: review == SettingsReview.defaultEq,
+        enabled: false,
+      );
+    }
+    if (review == SettingsReview.defaultRouting) {
+      channel = 1;
+      omni = true;
+    }
+    final includePower = allowPower && review == SettingsReview.edits;
     await _command(
       amp.prepareSettings(
         midiChannel: channel,
         omni: omni,
-        globalEq: allowPower ? eq : null,
-        globalSoak: allowPower ? soak : null,
+        globalEq: includePower ? eq : null,
+        globalSoak: includePower ? soak : null,
       ),
       'SETTINGS',
-      allowPower
+      includePower
           ? 'Set channel $channel, Omni $omni, global EQ $eq and global Power Soak $soak. This may interrupt MIDI control.'
           : 'Set AMP channel $channel and turn Omni ${omni ? "on" : "off"}. Global EQ and Power Soak stay unchanged. This may interrupt MIDI control.',
-      power: allowPower,
+      power: includePower,
     );
   }
 

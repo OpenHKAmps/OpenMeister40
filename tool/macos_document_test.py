@@ -102,14 +102,28 @@ def exercise(source):
             after = records(folder)
             require(first.items() <= after.items(), "Open changed an existing record")
             require((folder / "active").read_bytes() == active, "Open changed active library")
-            require(len(set(after.values())) == 2, "Expected three identical imports and one default")
+            names = []
+            baseline = None
             for file in folder.glob("*.gh"):
                 if file.name.encode() == active:
                     continue
                 record = json.loads(file.read_text().split("\n", 1)[1])
                 data = plistlib.loads(base64.b64decode(record["library"]))
-                require("Écho 🎸" in data["$objects"], "Synthetic library identity changed")
-    print("Cold, warm and forced-open delivery preserved one process and the active library.")
+                objects = data["$objects"]
+                library = objects[data["$top"]["root"].data]
+                title = library["name"].data
+                names.append(objects[title])
+                # Finder imports get distinct titles. Compare every other
+                # field, including all 128 presets and their original names.
+                objects[title] = "Écho 🎸"
+                if baseline is None:
+                    baseline = data
+                    slots = objects[library["presets"].data]["NS.objects"]
+                    require(len(slots) == 128, "Incomplete synthetic bank")
+                require(data == baseline, "Imports differed beyond the library title")
+            require(sorted(names) == ["Écho 🎸", "Écho 🎸 (1)", "Écho 🎸 (2)"],
+                    "Expected three numbered imports and the original active library")
+    print("Cold, warm and forced-open delivery preserved one process, active library and 128 slots.")
 
 
 if __name__ == "__main__":
