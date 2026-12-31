@@ -1,0 +1,58 @@
+# [OpenMeister40](https://github.com/OpenHKAmps/OpenMeister40)
+
+OpenMeister is a free, open-source editor for the Hughes & Kettner GrandMeister Deluxe 40. Edit tones, organize 128-slot libraries and practice with a simulated amp. No account or official app is required.
+
+**Unreleased desktop beta** · [Run from source](#run-from-source) · [User guides](docs/README.md) · [Contribute](CONTRIBUTING.md) · [Agent instructions](AGENTS.md)
+
+## Run from source
+
+Install Git, [Flutter](https://docs.flutter.dev/get-started/install) 3.50.4 with its bundled Dart 3.14.4 and the tools for your target below. From the OpenMeister40 repository root, check your setup and install the locked dependencies. The first run needs network access.
+
+```sh
+flutter doctor -v
+flutter pub get --enforce-lockfile
+```
+
+Choose the command for your target. Run desktop commands on the corresponding operating system.
+
+| Target | Install first | Run from the repository root |
+| --- | --- | --- |
+| macOS | Xcode and its command-line tools | `flutter run -d macos` |
+| Linux | [GTK, ALSA and build tools](docs/linux.md#build-and-run-the-deluxe-40-editor) | `flutter run -d linux` |
+| [Windows](docs/windows-smoke.md#run-on-windows) | [Visual Studio with Desktop development with C++](https://docs.flutter.dev/platform-integration/windows/setup), CMake tools and the Windows SDK | `flutter run -d windows` |
+| Web | Chrome | `flutter run -d chrome` |
+
+macOS and Linux have passed [desktop checks](docs/verification.md#review-regressions). Windows is experimental. [Native Windows build and launch](docs/windows-smoke.md#native-validation) still need verification.
+
+For Android or iOS development, configure the platform SDK, start a simulator or connect a development device, then use `flutter devices` and `flutter run -d DEVICE_ID`. Replace `DEVICE_ID` with the listed ID. Building for iOS requires macOS and Xcode.
+
+## Try it without an amp
+
+**APP** means the library on this device. **AMP** means the connected amplifier or simulator. Offline editing and simulation produce no audio.
+
+1. Select **APP** and click either red display to choose a preset.
+2. Drag a knob to change the tone. Use **Compare** to see what changed.
+3. In an editable APP library, hold **Store** for three seconds to save the current slot. **Switching slots discards unsaved tone edits.**
+4. To practice backups, open **Global Settings → Midi channel → MIDI connection**. On compact screens, choose **MIDI connection** directly. Type `simsim` and press Enter outside a text field to reveal **Simulator**. Selecting it disconnects physical MIDI.
+
+[Manage presets](docs/preset-manager.md) · [Import earlier libraries](docs/desktop.md#bringing-over-an-earlier-library) · [Get artist banks](docs/libraries.md#optional-reference-memories)
+
+![OpenMeister editor displaying a synthetic preset](test/goldens/editor_landscape.png)
+
+## Connect an amplifier
+
+Start with the [MIDI setup guide](docs/midi.md). Connecting can send read requests. Leave Live off, avoid Global Mute and decline other changes to monitor only. Live edits can change volume. Keep a verified backup before making changes.
+
+- The shared editor offers 21 Live controls on a confirmed Deluxe 40 using a single eligible two-way MIDI interface. [Global Mute](docs/device-controls.md#sound-and-settings) works with Live off. [Wired Live tests](docs/verification.md#wired-live-checks-in-macos-and-chrome) passed in the macOS debug app and local Chrome on one Mac. Physical Linux and Windows MIDI remain unverified.
+- Choose **Connect amp** above the editor on any platform. In Chrome, allow MIDI and SysEx access. Look for **Deluxe 40 connected** and the firmware version.
+- Split ports and recognized wireless links remain read-only. Browsers may label virtual or wireless ports as serial. Check the physical connection.
+- **Preview** stays local. [Recall and Power Soak](docs/device-controls.md#recall-and-power-soak) require a verified wired amp, current status, Store and MIDI Learn off, and typed confirmation. Recall and every nonzero wattage also require a positive speaker-jack signal and your confirmation of a suitable connected cabinet. The signal alone cannot verify a load.
+- [Global EQ and Global Power Soak](docs/device-controls.md#sound-and-settings) have separate reviews. Store and restore still block changes to Power Soak and reserved bits.
+
+One wired Deluxe 40 passed a [full 128-preset restore](docs/verification.md#full-bank-restore). Two final reads matched the original bank byte for byte. Recovery after an interruption and re-import into the official iPad app remain unverified.
+
+## Project
+
+[Changelog](CHANGELOG.md) · [Versioning](docs/versioning.md) · [Feature status](docs/parity.md) · [Open work](docs/backlog.md) · [Report a bug](CONTRIBUTING.md#report-a-problem) · [Security](SECURITY.md)
+
+OpenMeister is independent of Hughes & Kettner. Product names identify compatible equipment. The [MIT license](LICENSE) covers the project. Retain the [storage attribution](lib/storage/LICENSE), [fixture notice](docs/capture-notice.txt) and applicable [third-party notices](CONTRIBUTING.md#licenses-and-distribution).

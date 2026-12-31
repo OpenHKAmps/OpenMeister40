@@ -1,0 +1,242 @@
+# Verification record
+
+[Local checks](../CONTRIBUTING.md#local-checks) use synthetic data. [Replay tools](README.md#diagnostics-and-private-evidence) require private inputs. The [parity matrix](parity.md) tracks functionality and the [command checklist](commands.md) records physical limits.
+
+Short commit IDs identify historical test builds. Some are no longer in the local Git history after consolidation.
+
+## Startup preset address
+
+On December 30, 2026 a wired Deluxe 40 identified itself as firmware 1.16. Two matching panel replies bracketing two matching bank reads reported `7F 7F 01`. No stored record matched all 32 panel bytes. The checks ran in memory without writes or persisted captures.
+
+Across 153 earlier incoming edit-buffer reports from the wired command experiments, byte 12 stayed at 1 across all four channels. These observations establish repeatability on one setup. Those earlier reads had no independent preset reference.
+
+A subsequent supervised test on firmware 1.16 sent one Program Change for preset 94 (24B). The requested panel address changed from 1 to 93 and stayed at 93 across two reads after a user-reported restart. Speaker Off was reported before and after recall. Two bank reads agreed before recall and a third matched afterward. This was an external diagnostic.
+
+After restart, only Resonance and Presence differed from the stored record. The Global EQ flag was set, consistent with the manual’s description of the Master section. No immediate pre-recall EQ values were retained for comparison. This single test does not validate all addresses, firmware versions or configuration bits.
+
+The [editor tests](../test/device_dialogs_test.dart) cover the reported address, the A–D indicator, conflicting reports, explicit program changes and Store protection.
+
+## Display and MIDI settings
+
+[Simulated wired tests](../test/device_dialogs_test.dart) exercise separate Global EQ and Global Power Soak reviews, cancellation, the speaker interlock, preservation of unrelated bits and readback. The [wired follow-up](#december-30-wired-follow-up) checked both mode changes through the headless Workstation. The confirmation UI still has synthetic coverage only.
+
+On a firmware 1.16 Deluxe 40 with no cabinet reported by the operator, two consecutive configuration reads returned a clear candidate jack bit while the panel reported Speaker Off. After the operator powered up for the 16 Ω mono cabinet test on December 30, 2026, a passive CoreMIDI listener observed a configuration report and a panel report. Two subsequent read-only configuration requests returned the same payload as the first report (hex `10 00 24 01`). All three checksums passed. Byte 3 bit 0 was set in all three. The listener cannot establish whether another client requested the first report.
+
+The operator reported that with 20 W selected, the amp switched to Speaker Off only when the plug was removed at the head. Disconnecting the cabinet end first produced no reported switch. Two passive listeners saw the same single configuration event at 02:11:13 UTC on December 31 (`10 00 24 02`). Bit 0 cleared and bit 1 also changed. The event carried no wattage. No separate Power Soak parameter report accompanied it. This supports plug detection at the head on this unit. It cannot verify cabinet wiring, impedance or load integrity.
+
+At 02:15:41 and 02:15:50 UTC the listener saw the plug bit set again with panel reports. The later parameter 30 event at 02:15:53 was over four minutes after the disconnect. Its cause is unknown.
+
+The simulated recheck test covers a status change between display and confirmation.
+
+The [Chrome MIDI fixture](../test/browser/web_midi.dart) checks automatic settings retrieval after identification. [Wired session tests](../test/wired_session_test.dart) cover startup interruption, repeated setup events after identification, local draft protection and manual retry after a missing settings reply. These tests use simulated devices.
+
+Show Values starts on. Version 1 of `display.json` stores this choice in the local preferences directory or the browser’s `org.openhkamp.openmeister40-preferences` IndexedDB database. No Live permission or mute state is saved. [Tests](../test/display_preferences_test.dart) cover restart, rapid toggles, unknown versions and conflicts with a newer record in both native storage and Chrome IndexedDB. A fresh Chrome profile showed values on first load and kept them hidden after a toggle and reload. The [MIDI dialog tests](../test/midi_test.dart) cover synthetic ports and the hidden Simulator shortcut. The shortcut also passed in Chrome.
+
+## Physical connection recovery
+
+On December 31, 2026 UTC, the headless macOS Workstation at `dd27a85` disconnected and reopened a wired USB MIDI route twice. Disconnect cleared identity and Live permission. Reconnection identified firmware 1.16 with Live off. The reported address stayed at 24B and all 32 panel bytes matched across each reconnect. Two reads of stored 24B agreed. Only Resonance, Presence and Power Soak differed from the live panel, consistent with both global modes being on. The modified flag was set. These were software reconnects with the cable in place.
+
+A read-only macOS Workstation host on December 30, 2026 observed the USB interface disappear and return. The panel and firmware 1.16 were confirmed 571 ms after the interface opened again. During a separate operator-reported power cycle, the USB interface stayed open. A missed settings reply cleared identity and panel state. The next successful automatic handshake confirmed 24B and firmware 1.16. Live stayed off. The final scheduler also postpones a check after a fresh settings reply. That timing refinement has automated coverage only.
+
+The same host observed 14 physical Reverb reports. All matched the editor’s raw value. The indicator went off at zero and on at the next positive report (7). A later configuration read showed Reverb unmuted. This does not verify the separate case of turning the knob while explicitly bypassed.
+
+## Post-review wired check
+
+On December 31, 2026 UTC, a headless macOS run at `2b32543` used the production Workstation and MIDI transport with one Deluxe 40 on firmware 1.16. Closing and reopening the MIDI connection confirmed the same amp model, 24B (preset 94), 20 W and settings. Global EQ and Global Power Soak were on. Two reads of stored 24B agreed. Its only differences from the panel were Resonance, Presence and Power Soak.
+
+- **Mute** — CC9 values 127 and 0 set and cleared mute. Fresh settings reports confirmed both changes.
+- **Revert** — a Live Feedback edit sent CC27 value 1. Revert sent 0. Native field 27 returned 2 then 0. All 32 tone bytes matched the starting values.
+- **Recall** — after a second Feedback edit, Program Change 93 recalled the same slot, 24B. Two panel replies agreed and Feedback returned to 0. Recall cleared the original modified flag. One more edit and Revert restored it.
+
+The final panel, stored 24B and settings matched their initial reads, including global Resonance and Presence at 100 and 215. The session ended with Live off and MIDI disconnected. No presets were written and no power command was sent. This check covered one stored slot. It did not test audio, the packaged UI or the full bank.
+
+## Revert and Redo
+
+[Session tests](../test/tone_revert_test.dart) cover exact APP data, simulator channel changes, stale actions and interrupted output. If a physical knob moves while another control is being edited, Revert uses its last reported value before the first app edit to that knob. This also has synthetic coverage for shared modulation and delay fields. A [synthetic MIDI peer](../test/wired_audition_test.dart) checks the UI and outgoing Reverb messages, including a physical-style edit before the first app edit. [Preview tests](../test/revert_editor_test.dart) check mouse and touch. Live delivery is optimistic, as for individual edits. A later [wired delay edit](#december-30-wired-follow-up) exercised both Revert and Redo. Physical playback and the confirmation gestures remain unverified.
+
+The [Reverb knob test](../test/wired_audition_test.dart) covers explicit bypass, passive reports, one automatic enable across multiple edits, Revert, Redo and zero-level bypass. The [wired session tests](../test/wired_session_test.dart) simulate native knob reports with bypass held or cleared and newer switch input during a delayed reply. Hardware verification of these sequences is pending.
+
+## Global Mute
+
+The [editor test](../test/device_dialogs_test.dart) exercises one tap per toggle with simulated replies. It checks that overlapping taps produce only one CC 9, stale feedback blocks output and Live stops. Earlier physical tests verified the controller values and mute flag. The [headless follow-up](#december-30-wired-follow-up) also exercised the current Workstation toggle path. It did not exercise the tap gesture.
+
+## Cross-platform wired controls
+
+The [automated Chrome test](../test/browser/web_midi.dart) uses the real Web MIDI plugin with synthetic ports. It covers startup notification, panel and bank reads, identification, a Live Reverb CC and disconnection. Native platform variants use an injected driver. An early browser trial and a separate CoreMIDI check got no matching reply. The [later wired test](#wired-live-checks-in-macos-and-chrome) succeeded in both apps.
+
+## Standalone desktop checks
+
+### Version display
+
+Local macOS and web debug builds contained `1.0.0-beta.1`. Both reported numeric version `1.0.0` and build `1`. Flutter analysis, all 690 macOS host tests and 16 simulated probe tests passed. The [version tests](../tool/test_app_version.py) check that changing the beta number alone updates the native fields and that stale generated values fail validation.
+
+Earlier local macOS and web debug builds used the test label `1.0.0-beta.2`. All 690 macOS host tests passed in that run.
+
+At `4ace984`, before the native fields were derived from the beta number, the development label was `1.0.0-beta.1`. The [Settings tests](../test/workstation_test.dart) checked the label and license page at 1024 × 748 and at 320 × 568 with 200% text. All 690 host tests passed on macOS and Debian ARM64. Local macOS, Linux ARM64 and web builds reported numeric version 1.0.0 and build 2. The [version checks](versioning.md) used temporary Git fixtures. These results describe development builds.
+
+### In-app help and build versions
+
+On December 31, 2026 UTC, the help changes at `ff8eaeb` passed all 688 host tests on both macOS and Debian ARM64. The revised help screenshots were reviewed on both platforms. Release builds for macOS, Linux ARM64 and web all reported version 0.1.0, build 1. The universal macOS app passed local signature and framework checks.
+
+Windows runner objects, resources and the document policy passed cross-platform checks. The [source identity check](windows-smoke.md#source-checks) and all four PowerShell tests passed on Debian ARM64 with PowerShell 7.7.1. [Native Windows linking and launch](windows-smoke.md#native-validation) remain unverified.
+
+### Review regressions
+
+On December 31, 2026 UTC, the review checks used `b74ddc4` with Flutter 3.50.4 and Dart 3.14.4. Its application code matched `eea354d`. The [parity matrix](parity.md#implementation-evidence) links the in-tree regressions. The separate, unchanged review suite originally failed 45 checks at `1b04859`. It uses temporary banks and synthetic MIDI. These checks do not repeat the physical tests or verify official app compatibility.
+
+- **Source** — All 45 independent review checks passed, including 44 host checks and one Chrome check. Formatting, Flutter analysis, product identity, 16 probe tests, 30 Python tests and five Node tests passed. Four PowerShell tests were skipped.
+- **macOS** — All 688 host tests passed on a clean archive. The universal release build passed local ad hoc signature and framework checks. Cold, warm and forced opens of synthetic memories preserved the active bank in an isolated test copy. Swift tests covered pending imports, cancellation and timeout.
+- **Linux** — Debian ARM64 and emulated x86-64 both passed all 688 host tests after the bypass fix. The rerun used the locked dependencies offline at `dd27a85`. Its tree matched the local merge at `eea354d`. Both architectures also passed release builds and launcher checks. At `3586d56`, both passed startup, focus, forwarding and twelve-bank close checks with and without D-Bus. No physical Linux MIDI or GPU testing.
+- **Web** — 44 Chrome tests passed. One WMI socket case was skipped. A release build in an isolated Chrome profile recovered from an injected entry-point failure, rendered after Retry and handed control to the waiting tab when the owner closed.
+
+### Historical checks before the squash
+
+December 30, 2026 (December 31 UTC), Flutter 3.50.4 and Dart 3.14.4. These checks used synthetic data. The [hardware restore](#full-bank-restore) ran at `a926715`. Later changes to the MIDI checks, Store precision and Revert have automated coverage only.
+
+| Target | Result | Limits |
+| --- | --- | --- |
+| Source at `982d121` | Formatting, analysis, product identity, 16 simulated probe tests and 29 Python tests passed. | Four PowerShell tests skipped. |
+| [Linux](linux.md#test-in-an-isolated-environment) | Release builds and 618 tests passed on each of Debian 13.8 ARM64 and emulated x64. Both passed startup, focus, file handling and twelve-bank close checks with and without D-Bus. | Xvfb software rendering. GTK accessibility warning without D-Bus. No physical GPU or ALSA MIDI test. |
+| [macOS](desktop.md#checking-macos-locally) | 618 tests passed. A clean universal release build at `d55b306` passed the local bundle and entitlement checks and signature checks on the app and all three frameworks. The Swift instance tests passed. | The incremental debug build needed a fresh outer ad hoc signature. No launch of this release build, Developer ID signing or notarization. |
+| Web | Web build passed. At `d55b306`, 43 Chrome tests passed, including the five preference tests also run on macOS and both Linux targets. | One WMI socket test skipped in Chrome. Web MIDI used simulated ports. |
+
+### Earlier desktop checks
+
+December 29, 2026. These development checks used no physical amplifier or official app.
+
+| Area | Observations | Limits |
+| --- | --- | --- |
+| Source | Formatting, analysis, product identity, 503 Flutter tests, 16 fake probe tests and 29 Python tests passed. | Four PowerShell tests skipped. |
+| [macOS](desktop.md) | Universal build launched on Apple silicon and under Rosetta. Duplicate launches preserved one window. Finder handoff and immediate close preserved twelve synthetic libraries in an isolated profile. | Ad hoc signing only. No physical Intel machine, Developer ID or notarization. |
+| [Linux](linux.md) | Debian 13 ARM64 and emulated amd64 passed launch, duplicate focus, document handoff and queued close with and without D-Bus. | Xvfb software rendering. Physical graphics and MIDI untested. |
+| [Migration](desktop.md#bringing-over-an-earlier-library) | Synthetic tests covered ordering, duplicates, damaged files and protection. | Injected picker. Real permissions and user catalogs untested. |
+
+## Hardware evidence
+
+Some early diagnostics used the shared source tree before the projects split. Their revisions belong to a separate history. The wired tests did not establish audio behavior, wireless operation or official app compatibility.
+
+## Wired Deluxe 40 read test, December 29, 2026
+
+The first probe received no frames. After a wiring check, the macOS probe at `71c732f` received a 16-byte configuration, a 47-byte edit buffer and two identical 4,108-byte bank replies in about 1.37 and 1.34 seconds per bank. A later software reconnect preserved the bank. A restricted editor host received all 19 Reverb reports. See [wired analysis](wired-evidence.md) and [editor replay](probe-analysis.md#editor-replay).
+
+## December 30 wired follow-up
+
+On December 30, 2026 (local time), one wired Deluxe 40 reported firmware 1.16. The headless Workstation used CoreMIDI. Each of the four checks ended with the original panel and configuration, including the already-set modified flag.
+
+| Workstation operation | Observed readback |
+| --- | --- |
+| Delay edit → Revert → Redo → Revert | CC4 values 44, 0, 44, 0 produced native parameter 4 reports of 88, 0, 88, 0. The editor displayed 503 and 51 ms. These are calculated times. |
+| Global Mute on → off | CC9 values 127 and 0 produced matching parameter reports and the global mute flag set and cleared. |
+| Global EQ off → on | Configuration payload byte 2 bit 2 cleared and returned while Global Power Soak stayed on. |
+| Global Power Soak off → on | Configuration payload byte 2 bit 5 cleared and returned while Global EQ stayed on. |
+
+A separate authorized direct CoreMIDI diagnostic used a connected speaker with Master at zero. CC30 values 65, 39, 0, 90, 115 and 90 corresponded to panel ordinals 2, 1, 0, 3, 4 and 3. All other panel fields held. This sampled the five sectors without measuring their boundaries, output wattage or attenuation.
+
+For Program Changes 0, 1, 64, 127 and 93, two readings of edit-buffer byte 12 matched each zero-based program in turn. The panel continued to report 20 W. On returning to program 93, Resonance and Presence were each one native step below the pre-session values. Restoring fields 24 and 25 to 100 and 215 respectively returned the exact starting panel. These observations strengthen the address hint on this unit. They cannot establish a safe automatic return slot.
+
+No presets were stored and audio was not verified. The direct diagnostic bypassed the app's command path. This follow-up does not establish a fresh bank comparison, persistence across restart or shipped UI behavior.
+
+## Wired Live checks in macOS and Chrome
+
+On December 30, 2026 (December 31 UTC), the macOS debug app and a local web build in Chrome at revision `a00bfe5` used the same wired USB MIDI interface on one Mac. The operator confirmed an idle rig with the cabinet connected, Master at zero, Store off and other controllers disconnected. Chrome already had MIDI permission.
+
+In each app, **Connect amp** automatically selected the duplex interface and identified a Deluxe 40 running firmware 1.16. Both opened at 24B (preset 94), 20 W, with Live off. After opting in, one wheel step moved Delay Feedback from 0% to 1%. **Read current tone** confirmed 1% and turned Live off. Re-enabling Live and reversing the step returned Feedback to 0%. Both apps then disconnected.
+
+A passive CoreMIDI listener observed channel 1 CC27 echoes of 1 and 0, with native parameter 27 reports of 2 and 0. Only byte 21 (zero-based) changed in the requested 32-byte tone. The Mac app reread the restored tone. After Chrome showed 0%, two independent panel and status reads confirmed the original slot and all 32 bytes, including Resonance 100 and Presence 215. Both global modes stayed on. Status changed from `[16, 0, 36, 1]` to `[16, 0, 36, 3]` after the first edit. The modified flag stayed set despite the exact tone match.
+
+No Store, recall, mute, power or global command was sent. This check did not compare the bank, measure audio or exercise a distributed build.
+
+## Full bank restore
+
+On December 30, 2026 (December 31 UTC), a headless macOS host used the production Workstation, transfer journal and wired driver at `a926715` with one Deluxe 40 running firmware 1.16. The operator authorized both passes and confirmed the rig was idle. Two full bank reads matched all 128 individually addressed records. The private backup was reopened and verified before writing.
+
+| Pass | What was verified |
+| --- | --- |
+| Change | Only the low bit of each preset’s Reverb level changed, one native step up or down. All 128 records matched the temporary target. |
+| Restore | The protected original was selected as the source. All 128 destinations differed. The amp acknowledged each restore and both final 4,108-byte bank replies matched the original byte for byte. |
+
+Each pass used two matching backup reads, a fresh bank check, an addressed check before each write, a checksummed 13-byte ACK, an exact addressed readback and a complete final bank read. Both journals recorded 128 verified slots. A separate check of the recorded traffic confirmed all 256 writes and readbacks in order. ACKs arrived 32.1–42.6 ms after dispatch on this setup. The harness added pacing between requests.
+
+The final unsaved tone at 24B, 20 W and the full settings report matched the start, including the previously set modified flag. No power, global setting or program change was sent. This verifies an uninterrupted restore on one unit. The packaged confirmation UI, persistence after power cycling and physical interruption recovery remain unverified.
+
+The [synthetic round trip](../test/wired_store_policy_test.dart) exercises both passes without a physical port. A separate rehearsal stopped on a negative ACK and a conflicting preflight. The [earlier single-slot replay](command-replay.md#store-and-restore-replay) covers a different test.
+
+## Wired recall and Power Soak
+
+On December 30, 2026 (December 31 UTC), the macOS Workstation used the production MIDI driver, transport and session with one wired Deluxe 40 reporting firmware 1.16. The operator confirmed the cabinet, Master at zero and Store off. Global EQ and Global Power Soak were on. Two bank reads agreed. The panel matched 24B outside the global controls.
+
+A first 5 W change took effect but verification stopped on an unexpected parameter report. A separate native return to 20 W reported parameter 30 value 95 for CC30 value 93. The app now tolerates feedback in the same sector and still requires the selected step in a requested panel.
+
+| Guarded operation | Observed MIDI response |
+| --- | --- |
+| 20 W → 5 W → 20 W | CC30 values 62 and 93 echoed. Parameter 30 reported 64 and 95. Requested panels returned ordinals 2 and 3. |
+| 24B → 1A → 24B | Program Changes 0 and 93 echoed. Two requested panels per target agreed on slot and all 32 tone bytes. Power stayed at 20 W. |
+
+The final status read succeeded after each command. Paired bank reads before and after the four commands matched byte for byte across all 128 slots. No Store command was sent. At 1A, Resonance and Presence had moved from 100 and 215 to 99 and 214. The same values remained at 24B. A separate native correction restored the two original values. Two further panel reads matched the exact starting tone. The modified bit was set after correction. The [follow-up](#global-eq-across-recalls) isolated the change from the editor and CC30.
+
+For recall and power changes, the [confirmation UI](../test/device_dialogs_test.dart) and [Chrome Web MIDI path](../test/browser/web_midi.dart) used synthetic devices. [Session tests](../test/wired_recall_power_test.dart) cover all five steps, conflicting reports, cable status changes and interrupted readback. The headless hardware run did not measure audio or actual output power.
+
+## Global EQ across recalls
+
+On December 30 local time, a separate CoreMIDI diagnostic bypassed OpenMeister on the same Deluxe 40 (1.16). Global EQ and Global Power Soak stayed on. Each Program Change returned an echo and a stored record. The values below come from two matching **requested edit buffers** per target, in native Resonance / Presence units.
+
+| Starting at 24B | Action | Readback |
+| --- | --- | --- |
+| 100 / 215 after correction | Recall 24B twice, then 1A and 24B | 100 / 215 throughout |
+| 103 / 212 after native edits | Recall 1A and 24B | 103 / 212 at both |
+| 100 / 215 restored, then power cycled by the operator | Read twice before any recall | 100 / 215 |
+| 100 / 215 after restart | Recall 1A, then 24B | 99 / 215 at both |
+| Restore only Resonance to 100 using native parameter 24 | Repeat 1A and 24B | 100 / 215 at both |
+
+The amp reported a one-step shift without any editor conversion, Power Soak command or EQ edit between restart and recall. It did not accumulate on the return trip. One restart does not establish a repeatable trigger, an internal cause or an audible effect. OpenMeister displays the confirmed values and sends no automatic correction. [Synthetic tests](../test/wired_recall_power_test.dart) cover both observed shifts and unchanged EQ.
+
+The final tone matched the starting tone at 24B and 20 W, with the modified flag clear. All 128 stored records matched byte for byte. No Store or global setting change was sent.
+
+## Wired command series
+
+In this earlier series, one wired Deluxe 40 reported firmware 1.16. The final unsaved panel, settings and 128 stored records matched the originals byte for byte. Speaker Off was preserved. Exact recovery sometimes required diagnostic native commands.
+
+| Evidence | Result | Boundary |
+| --- | --- | --- |
+| Starting state | Two matching bank reads, panel and setup. All 128 individually addressed records matched. The sounding panel matched no stored record. | The edit-buffer address did not identify a safe return slot. No outbound Program Change. |
+| [Controller experiments](command-replay.md) | 22 control cycles and 13 additional checks, including all 21 Live controllers, soft gain and volume, and mute. 58 complete command-session bank replies matched. | 24 distinct manual controllers at selected values. No CC30, no change to global EQ or Power Soak mode. The speaker connection was unconfirmed. |
+| Unexpected results | An effect flag differed from the earlier interpretation. The interrupted volume-pedal and mute tests required separate recovery captures. At 127, the pedal commands did not reliably restore the exact native level. | The replay checks recovery sequences together. Aborted attempts are retained separately. The app never automatically retries a failed write. |
+| Audition and setup | 19 Live messages with global EQ active. The following reports agreed at controller resolution. Exact recovery used three native corrections. MIDI channel and Omni changes returned to the original setup. | Diagnostics used exact native commands for recovery. Audition in the editor has no automatic rollback. Receiver filtering and the 21-message local EQ variant still require hardware checks. |
+| [Workstation Store and restore](command-replay.md#store-and-restore-replay) | One native Reverb step in slot 128, then a full-bank comparison and differential restoration of that one record. Both checksummed ACKs, addressed replies, paired reads, catalog reopen and journals passed. | This run changed one slot. See the later [full bank restore](#full-bank-restore). |
+| Model detection | The first connection required a second panel read after a port setup event. Two firmware replies arrived in about 52 and 55 ms. Four more bank replies and both configuration reads matched across a software close and reopen. | The hardware host explicitly reread the panel. Automatic rechecks after setup changes have fake-driver coverage. MIDI model identification does not establish a unique serial number. |
+
+The [Store replays](command-replay.md#store-and-restore-replay) distinguish the transfer engine from the Workstation trial. The [protocol measurements](protocol.md#wired-gm40-measurements) cover timing and readback.
+
+## Earlier platform tests
+
+At pre-split revision `459085b`, Chrome imported, exported, reloaded and re-exported one manufacturer memory. Both exports matched byte for byte and preserved 128 presets, metadata and selection. The original encoding differed. Android emulator tests covered warm VIEW and SEND. An iPad simulator displayed the portrait editor. Physical mobile devices and [Windows runtime](windows-smoke.md) remain unverified.
+
+- [CoreMIDI fixture](../tool/coremidi/check.sh) passed virtual duplex traffic, a 4,108-byte synthetic bank fragmented across 24 native packets and unplug detection. The engine used a real plugin in a separate host. No physical destination was opened.
+- [WMI transport](midi.md) passed local TCP and UDP tests, including fragmented replies, reconnect and no replay. MIDI input and output counters are driver-level observations. A delivery callback is not a hardware ACK.
+- All 13 [pinned downloads](../tool/gm40_sources.txt) passed independent Python graph comparison and Foundation surrogate decoding after re-export. All 1,664 slots passed simulated import, recall, comparison and recovery. The alternate [text exchange](text-bank.md) also passed a Qt storage component check.
+- The [editor](editor.md) uses independent drawings. Screenshots were visually compared at 1024 × 748 excluding the system bar. The reference shows an older build. Exact visual identity remains unverified.
+
+## Optional platform checks
+
+After dependency setup, select only the checks for your host. The [CoreMIDI check](midi.md) uses virtual endpoints on macOS. The iOS build is unsigned. For browser persistence tests reuse the same localhost origin.
+
+```sh
+flutter build macos --debug
+tool/coremidi/check.sh
+flutter build ios --release --no-codesign
+flutter build apk --debug
+flutter build web --release --no-web-resources-cdn
+```
+
+## Building a standalone macOS snapshot
+
+A local archive build avoids placing the Xcode database on a synchronized mount. Run from a committed checkout.
+
+```sh
+work=$(mktemp -d)
+git archive HEAD | tar -x -C "$work"
+(cd "$work" && flutter pub get --enforce-lockfile && flutter build macos --release --no-pub)
+python3 -B "$work/tool/check_macos.py" "$work/build/macos/Build/Products/Release/OpenMeister.app"
+```
+
+A successful check covers local build policy. See the [distribution limits](desktop.md#distribution-remains-separate) before sharing a binary.

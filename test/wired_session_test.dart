@@ -1,0 +1,779 @@
+@TestOn('vm')
+library;
+
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:openmeister40/midi/transport.dart';
+import 'package:openmeister40/protocol/sysex.dart';
+import 'package:openmeister40/session/amp_session.dart';
+import 'package:openmeister40/session/simulated_amp.dart';
+import 'package:openmeister40/session/workstation.dart';
+import 'package:openmeister40/storage/catalog.dart';
+
+import 'support/fake_midi_driver.dart';
+
+/// The first wired Mac session lost its identity inquiry to a port setup
+/// notification. Exercise the normal startup sequence and its failure paths
+/// with a synthetic peer, without issuing any platform MIDI calls.
+class _StartingDriver extends FakeMidiDriver {
+  _StartingDriver() {
+    onWrite = (message) {
+      if (GmIdentity.isRequest(message)) {
+        if (answer) emit(_identity);
+        return;
+      }
+      if (ignoreConfig && listEquals(message, GmSysex.requestConfig())) return;
+      if (listEquals(message, GmSysex.requestEditBuffer())) {
+        panels++;
+        if (panels <= interrupted) setup.add(null);
+      }
+      emit(model.exchange(message));
+    };
+  }
+
+  static const _identity = [
+    240,
+    126,
+    0,
+    6,
+    2,
+    0,
+    32,
+    68,
+    16,
+    0,
+    9,
+    0,
+    49,
+    46,
+    49,
+    54,
+    247,
+  ];
+  final model = SimulatedAmp();
+  int panels = 0;
+  int interrupted = 1;
+  bool answer = true;
+  bool ignoreConfig = false;
+
+  void emit(List<int> bytes) => sources.add((id: 'A', bytes: bytes));
+
+  @override
+  Future<List<MidiPort>> discover() async => [
+    MidiPort(
+      'A',
+      'Adapter',
+      canReceive: true,
+      canSend: true,
+      wired: true,
+      connected: opened.contains('A'),
+    ),
+  ];
+}
+
+void main() {
+  void scenario(
+    String name,
+    Future<void> Function(WidgetTester, Workstation, _StartingDriver) body,
+  ) {
+    testWidgets(name, (tester) async {
+      final dir = Directory.systemTemp.createTempSync('wired-session-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final catalog = Catalog(root: dir);
+      await tester.runAsync(catalog.open);
+      final driver = _StartingDriver();
+      final midi = MidiTransport(driver: driver);
+      final studio = Workstation(catalog, midi, root: dir);
+      try {
+        await midi.refresh();
+        await body(tester, studio, driver);
+      } finally {
+        studio.dispose();
+        catalog.dispose();
+        await driver.setup.close();
+        await driver.sources.close();
+      }
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+  }
+
+  scenario('Revert uses the observed fine rate after a coarse type echo', (
+    tester,
+    studio,
+    driver,
+  ) async {
+    driver.interrupted = 0;
+    await studio.midi.connect('A', 'A');
+    await tester.pump();
+    driver.writes.clear();
+    driver.emit(GmSysex.reportParameter(12, 16));
+    expect(studio.amp.values[26], 32);
+    studio.edit(26, 127);
+    studio.enableLive();
+    expect(driver.writes, isEmpty);
+    studio.edit(12, 96);
+    await tester.pump();
+    expect(studio.amp.values[26], 34);
+    await studio.amp.revertTone(studio.amp.toneRevert!);
+    await tester.pump();
+    expect(driver.writes.map((event) => event.bytes), [
+      [0xb0, 12, 104],
+      [0xb0, 12, 8],
+      [0xb0, 26, 32],
+    ]);
+    expect(studio.amp.rawValues[12], 16);
+  });
+
+  for (final source in ['local', 'selected channel', 'other channel']) {
+    scenario('Store on $source expires stale evidence and recovers safely', (
+      tester,
+      studio,
+      driver,
+    ) async {
+      driver.interrupted = 0;
+      await studio.midi.connect('A', 'A');
+      await tester.pump();
+      studio.enableLive();
+      driver.writes.clear();
+      final status = source == 'other channel' ? 0xb1 : 0xb0;
+      if (source == 'local') {
+        studio.arm();
+        // Choosing a local destination alone need not pause the heartbeat.
+        for (var i = 0; i < 5; i++) {
+          await tester.pump(const Duration(seconds: 5));
+        }
+        expect(studio.midi.verifiedIdentity, isNotNull);
+        expect(
+          driver.writes.map((w) => w.bytes),
+          everyElement(GmSysex.requestConfig()),
+        );
+        driver.writes.clear();
+        driver.ignoreConfig = true;
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pump(const Duration(seconds: 3));
+        expect(driver.writes.single.bytes, GmSysex.requestConfig());
+        driver.writes.clear();
+        driver.ignoreConfig = false;
+      } else {
+        driver.emit([status, 80, 127]);
+      }
+      await tester.pump(const Duration(seconds: 30));
+      expect(driver.writes, isEmpty);
+      expect(studio.midi.verifiedIdentity, isNull);
+      expect(studio.amp.live, isFalse);
+      expect(studio.enableLive, throwsStateError);
+      expect(studio.storing, source == 'local');
+      expect(studio.amp.storeArmed, source == 'selected channel');
+      if (source == 'local') {
+        studio.arm();
+      } else {
+        driver.emit([status ^ 1, 80, 0]);
+        await tester.pump(const Duration(seconds: 6));
+        expect(driver.writes, isEmpty);
+        expect(studio.midi.storeArmed, isTrue);
+        driver.emit([status, 80, 0]);
+      }
+      await tester.pump(const Duration(seconds: 1));
+      expect(driver.writes.map((w) => w.bytes), [
+        GmSysex.requestEditBuffer(),
+        GmIdentity.request(),
+        GmSysex.requestConfig(),
+      ]);
+      expect(studio.midi.verifiedIdentity, isNotNull);
+      expect(studio.amp.panelCurrent, isTrue);
+      expect(studio.amp.live, isFalse);
+    });
+  }
+
+  for (final blocker in ['settings handoff', 'local Store']) {
+    scenario('Coalesce programs during $blocker and read after release', (
+      tester,
+      studio,
+      driver,
+    ) async {
+      driver.interrupted = 0;
+      await studio.midi.connect('A', 'A');
+      await tester.pump();
+      final gate = Completer<void>();
+      if (blocker == 'local Store') {
+        studio.arm();
+      } else {
+        final forward = driver.onWrite!;
+        driver.onWrite = (message) async {
+          if (listEquals(message, GmSysex.requestConfig())) await gate.future;
+          await forward(message);
+        };
+        await tester.pump(const Duration(seconds: 5));
+        expect(studio.amp.readingSettings, isTrue);
+      }
+      driver.writes.clear();
+      for (final slot in [12, 23]) {
+        final pc = [0xc0, slot];
+        driver.model.exchange(pc);
+        driver.emit(pc);
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+      expect(driver.writes, isEmpty);
+      expect(studio.amp.pendingProgram, 23);
+      if (blocker == 'local Store') {
+        studio.arm();
+      } else {
+        gate.complete();
+      }
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(driver.writes.map((w) => w.bytes), [
+        GmSysex.requestEditBuffer(),
+        GmIdentity.request(),
+        GmSysex.requestConfig(),
+      ]);
+      expect(studio.midi.verifiedIdentity, isNotNull);
+      expect(studio.amp.panelCurrent, isTrue);
+      expect(studio.amp.pendingProgram, isNull);
+      expect(studio.amp.slot, 23);
+      expect(studio.amp.values[56], 23);
+    });
+  }
+
+  scenario('Filtered PC rechecks identity without adopting its program', (
+    tester,
+    studio,
+    driver,
+  ) async {
+    driver.interrupted = 0;
+    await studio.midi.connect('A', 'A');
+    await tester.pump();
+    driver.writes.clear();
+    driver.emit([0xc1, 23]);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(studio.midi.verifiedIdentity, isNotNull);
+    expect(studio.amp.panelCurrent, isTrue);
+    expect(studio.amp.pendingProgram, isNull);
+    expect(studio.amp.slotKnown, isFalse);
+    expect(studio.amp.values[56], 0);
+    expect(driver.writes.map((w) => w.bytes), [
+      GmSysex.requestEditBuffer(),
+      GmIdentity.request(),
+      GmSysex.requestConfig(),
+    ]);
+  });
+
+  for (final draft in [false, true]) {
+    scenario('PC burst during settings heartbeat, monitor draft=$draft', (
+      tester,
+      studio,
+      driver,
+    ) async {
+      driver.interrupted = 0;
+      await studio.midi.connect('A', 'A');
+      await tester.pump();
+      if (draft) studio.edit(29, 71);
+      driver.ignoreConfig = true;
+      driver.writes.clear();
+      await tester.pump(const Duration(seconds: 5));
+      expect(studio.amp.readingSettings, isTrue);
+      for (final slot in [17, 91]) {
+        final pc = [0xc0, slot];
+        driver.model.exchange(pc);
+        driver.emit(pc);
+        await tester.pump(const Duration(milliseconds: 120));
+      }
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(driver.writes.single.bytes, GmSysex.requestConfig());
+      driver.ignoreConfig = false;
+      // The delayed response still describes the previous program.
+      driver.emit(GmSysex.reportConfig([0, 0, 4, 0]));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(studio.amp.live, isFalse);
+      if (draft) {
+        expect(studio.amp.values[29], 71);
+        expect(studio.amp.recoveredDraft, isTrue);
+        expect(driver.writes, hasLength(1));
+        return;
+      }
+      expect(driver.writes.map((w) => w.bytes), [
+        GmSysex.requestConfig(),
+        GmSysex.requestEditBuffer(),
+        GmIdentity.request(),
+        GmSysex.requestConfig(),
+      ]);
+      expect(studio.midi.verifiedIdentity, isNotNull);
+      expect(studio.amp.panelCurrent, isTrue);
+      expect(studio.amp.config?.globalEq, isFalse);
+      expect(studio.amp.slot, 91);
+      expect(studio.amp.values[56], 91);
+    });
+  }
+
+  for (final manualSlot in [23, 38]) {
+    scenario('conflicting automatic PC read then manual panel $manualSlot', (
+      tester,
+      studio,
+      driver,
+    ) async {
+      driver.interrupted = 0;
+      await studio.midi.connect('A', 'A');
+      await tester.pump();
+      driver.writes.clear();
+      driver.model.exchange([0xc0, 38]);
+      driver.emit([0xc0, 23]);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(driver.writes.single.bytes, GmSysex.requestEditBuffer());
+      expect(studio.amp.error, contains('Program and panel differ'));
+      expect(studio.slotKnown, isFalse);
+      expect(studio.amp.panelCurrent, isFalse);
+      expect(studio.midi.verifiedIdentity, isNull);
+
+      driver.model.exchange([0xc0, manualSlot]);
+      await studio.amp.refresh();
+      await tester.pump();
+      expect(studio.amp.panelCurrent, isTrue);
+      expect(studio.amp.values[56], manualSlot);
+      expect(studio.amp.live, isFalse);
+      expect(studio.slotKnown, manualSlot == 23);
+      if (manualSlot == 23) {
+        expect(studio.slot, 23);
+        expect(studio.amp.panelSlotHint, isNull);
+      } else {
+        expect(studio.amp.panelSlotHint, 38);
+        expect(studio.compare, throwsStateError);
+      }
+    });
+  }
+
+  scenario('silent DIN cable revokes Live and reconnects without replay', (
+    tester,
+    studio,
+    driver,
+  ) async {
+    driver.interrupted = 0;
+    await studio.midi.connect('A', 'A');
+    await tester.pump();
+    studio.enableLive();
+    final respond = driver.onWrite;
+    driver.onWrite = null;
+    driver.writes.clear();
+    await tester.pump(const Duration(seconds: 5));
+    expect(driver.writes.single.bytes, GmSysex.requestConfig());
+    await tester.pump(const Duration(seconds: 2));
+    expect(studio.midi.connected, isTrue);
+    expect(studio.midi.verifiedIdentity, isNull);
+    expect(studio.amp.live, isFalse);
+    expect(studio.amp.panelCurrent, isFalse);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump(const Duration(seconds: 2));
+    driver.onWrite = respond;
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump();
+    expect(studio.midi.verifiedIdentity?.firmware, '1.16');
+    expect(studio.amp.live, isFalse);
+    expect(studio.amp.panelCurrent, isTrue);
+    expect(driver.writes.map((w) => w.bytes), [
+      GmSysex.requestConfig(),
+      GmSysex.requestEditBuffer(),
+      GmSysex.requestEditBuffer(),
+      GmIdentity.request(),
+      GmSysex.requestConfig(),
+    ]);
+  });
+
+  scenario(
+    'USB hotplug preserves monitor edits and requires a fresh panel for Live',
+    (tester, studio, driver) async {
+      driver.interrupted = 0;
+      await studio.midi.connect('A', 'A');
+      await tester.pump();
+      studio.edit(29, 71);
+      driver.opened.clear();
+      await studio.midi.refresh();
+      expect(studio.midi.connected, isFalse);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump();
+      expect(studio.midi.verifiedIdentity, isNotNull);
+      expect(studio.amp.values[29], 71);
+      expect(studio.amp.recoveredDraft, isTrue);
+      expect(studio.midi.allowsLive, isFalse);
+      await studio.amp.refresh();
+      await tester.pump();
+      expect(studio.amp.recoveredDraft, isFalse);
+      expect(studio.midi.allowsLive, isTrue);
+      expect(studio.amp.live, isFalse);
+    },
+  );
+
+  scenario('powering on after a silent initial read starts a fresh handshake', (
+    tester,
+    studio,
+    driver,
+  ) async {
+    driver.interrupted = 0;
+    final respond = driver.onWrite;
+    driver.onWrite = null;
+    await studio.midi.connect('A', 'A');
+    await tester.pump(const Duration(seconds: 8));
+    expect(studio.amp.awaitingRecovery, isTrue);
+    driver.onWrite = respond;
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump();
+    expect(studio.midi.verifiedIdentity?.firmware, '1.16');
+    expect(studio.amp.awaitingRecovery, isFalse);
+    expect(studio.amp.config, isNotNull);
+    expect(studio.amp.live, isFalse);
+    expect(driver.writes.map((w) => w.bytes), [
+      GmSysex.requestEditBuffer(),
+      GmSysex.requestEditBuffer(),
+      GmIdentity.request(),
+      GmSysex.requestConfig(),
+    ]);
+  });
+
+  scenario('an unexpected second identity cannot trigger unattended retries', (
+    tester,
+    studio,
+    driver,
+  ) async {
+    driver.interrupted = 0;
+    await studio.midi.connect('A', 'A');
+    await tester.pump();
+    driver.emit(_StartingDriver._identity);
+    driver.writes.clear();
+    await tester.pump(const Duration(seconds: 15));
+    expect(driver.writes, isEmpty);
+    expect(studio.midi.verifiedIdentity, isNull);
+  });
+
+  scenario('switching to APP does not prevent a silent amp from recovering', (
+    tester,
+    studio,
+    driver,
+  ) async {
+    driver.interrupted = 0;
+    await studio.midi.connect('A', 'A');
+    await tester.pump();
+    studio.switchMemory();
+    studio.edit(21, 45);
+    driver.ignoreConfig = true;
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump(const Duration(seconds: 2));
+    expect(studio.midi.allowsMute, isFalse);
+    driver.ignoreConfig = false;
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump();
+    expect(studio.midi.verifiedIdentity, isNotNull);
+    expect(studio.hardware, isFalse);
+    expect(studio.app.values[21], 45);
+  });
+
+  for (final bypassed in [false, true]) {
+    scenario(
+      'physical Reverb sweep reconciles previous off against bypass=$bypassed',
+      (tester, studio, driver) async {
+        driver.interrupted = 0;
+        await studio.midi.connect('A', 'A');
+        await tester.pump();
+        studio.enableLive();
+        studio.edit(54, 0);
+        await tester.pump();
+        expect(studio.amp.values[54], 0);
+        driver.writes.clear();
+        // Model the knob reporting a level but no switch message.
+        if (!bypassed) driver.model.exchange([0xb0, 54, 127]);
+        for (final value in [41, 42, 43]) {
+          driver.emit(GmSysex.reportParameter(29, value));
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        expect(driver.writes, isEmpty);
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(driver.writes.single.bytes, GmSysex.requestConfig());
+        expect(studio.amp.values[54], bypassed ? 0 : 127);
+        expect(studio.amp.live, isTrue);
+        expect(studio.amp.reading, isFalse);
+      },
+    );
+  }
+
+  scenario('newer Reverb switch takes priority over delayed status', (
+    tester,
+    studio,
+    driver,
+  ) async {
+    driver.interrupted = 0;
+    await studio.midi.connect('A', 'A');
+    await tester.pump();
+    driver.writes.clear();
+    driver.onWrite = null;
+    driver.emit([0xb0, 54, 0]);
+    driver.emit(GmSysex.reportParameter(29, 89));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(driver.writes.single.bytes, GmSysex.requestConfig());
+    driver.emit([0xb0, 54, 127]);
+    driver.emit(GmSysex.reportConfig([0, 8, 0, 0]));
+    await tester.pump();
+    expect(studio.amp.values[54], 127);
+    driver.emit(GmSysex.reportParameter(29, 0));
+    await studio.midi.disconnect();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(driver.writes, hasLength(1));
+  });
+
+  scenario(
+    'missing startup settings allow a manual retry without enabling Live',
+    (tester, studio, driver) async {
+      driver.interrupted = 0;
+      driver.ignoreConfig = true;
+      await studio.midi.connect('A', 'A');
+      await tester.pump();
+      expect(studio.amp.readingSettings, isTrue);
+      await tester.pump(const Duration(seconds: 9));
+      expect(studio.amp.readingSettings, isFalse);
+      expect(studio.amp.config, isNull);
+      expect(studio.amp.panelCurrent, isTrue);
+      expect(driver.writes, hasLength(3));
+      driver.ignoreConfig = false;
+      await studio.amp.requestConfig();
+      expect(studio.amp.config, isNotNull);
+      expect(studio.amp.live, isFalse);
+      expect(driver.writes, hasLength(4));
+    },
+  );
+
+  scenario('one startup recheck after a CoreMIDI setup event', (
+    tester,
+    studio,
+    driver,
+  ) async {
+    final midi = studio.midi;
+    await midi.connect('A', 'A');
+    await tester.pump();
+    expect(studio.amp.panelCurrent, isTrue);
+    expect(midi.verifiedIdentity, isNull);
+    await tester.pump(const Duration(milliseconds: 260));
+    expect(midi.verifiedIdentity?.firmware, '1.16');
+    expect(studio.amp.live, isFalse);
+    expect(driver.writes.map((w) => w.bytes), [
+      GmSysex.requestEditBuffer(),
+      GmSysex.requestEditBuffer(),
+      GmIdentity.request(),
+      GmSysex.requestConfig(),
+    ]);
+    expect(studio.amp.config, isNotNull);
+    studio.enableLive();
+    driver.setup.add(null);
+    expect(studio.amp.live, isFalse);
+    await tester.pump(const Duration(seconds: 1));
+    expect(midi.verifiedIdentity?.firmware, '1.16');
+    expect(driver.writes.skip(4).map((w) => w.bytes), [
+      GmSysex.requestEditBuffer(),
+      GmIdentity.request(),
+    ]);
+    expect(studio.amp.live, isFalse);
+  });
+
+  scenario('setup bursts probe once and never overwrite a monitor draft', (
+    tester,
+    studio,
+    driver,
+  ) async {
+    driver.interrupted = 0;
+    await studio.midi.connect('A', 'A');
+    await tester.pump();
+    driver.writes.clear();
+    driver.setup.add(null);
+    driver.setup.add(null);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(driver.writes.map((m) => m.bytes), [
+      GmSysex.requestEditBuffer(),
+      GmIdentity.request(),
+    ]);
+    studio.edit(29, 71);
+    driver.setup.add(null);
+    await tester.pump(const Duration(seconds: 1));
+    expect(studio.amp.values[29], 71);
+    expect(studio.midi.verifiedIdentity, isNotNull);
+    expect(studio.amp.recoveredDraft, isTrue);
+    expect(studio.midi.allowsLive, isFalse);
+    expect(driver.writes, hasLength(4));
+  });
+
+  scenario('startup never retries a second interruption', (
+    tester,
+    studio,
+    driver,
+  ) async {
+    driver.interrupted = 2;
+    await studio.midi.connect('A', 'A');
+    await tester.pump(const Duration(milliseconds: 280));
+    await tester.pump(const Duration(seconds: 4));
+    expect(driver.panels, 2);
+    expect(studio.midi.allowsLive, isFalse);
+    expect(driver.writes, hasLength(2));
+  });
+
+  scenario('a local AMP edit survives the pending startup refresh', (
+    tester,
+    studio,
+    driver,
+  ) async {
+    await studio.midi.connect('A', 'A');
+    await tester.pump();
+    studio.edit(29, 71);
+    await tester.pump(const Duration(seconds: 1));
+    expect(studio.amp.values[29], 71);
+    expect(driver.writes, hasLength(4));
+    expect(studio.midi.verifiedIdentity, isNotNull);
+    expect(studio.amp.recoveredDraft, isTrue);
+  });
+
+  scenario('a disconnect cancels the pending startup refresh', (
+    tester,
+    studio,
+    driver,
+  ) async {
+    await studio.midi.connect('A', 'A');
+    await studio.midi.disconnect();
+    await tester.pump(const Duration(seconds: 2));
+    expect(studio.hardware, isFalse);
+    expect(driver.writes, hasLength(1));
+  });
+
+  scenario('a silent identity inquiry never replays or enables output', (
+    tester,
+    studio,
+    driver,
+  ) async {
+    driver.interrupted = 0;
+    driver.answer = false;
+    await studio.midi.connect('A', 'A');
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 4));
+    driver.emit(_StartingDriver._identity);
+    await tester.pump();
+    expect(driver.writes, hasLength(2));
+    expect(studio.midi.verifiedIdentity, isNull);
+    expect(studio.enableLive, throwsStateError);
+  });
+
+  scenario('a confirmed audition uses only Live and ends in monitor mode', (
+    tester,
+    studio,
+    driver,
+  ) async {
+    driver.interrupted = 0;
+    await studio.midi.connect('A', 'A');
+    await tester.pump();
+    await studio.amp.requestConfig();
+    studio.enableLive();
+    driver.writes.clear();
+    await studio.amp.audition({...studio.app.values, 29: 34, 30: 124});
+    await tester.pump();
+    final events = driver.writes.map((w) => w.bytes).toList();
+    final controls = events.where((bytes) => bytes.first == 176);
+    expect(controls.map((bytes) => bytes[1]), [
+      31,
+      57,
+      56,
+      64,
+      21,
+      22,
+      23,
+      24,
+      25,
+      12,
+      26,
+      1,
+      4,
+      27,
+      28,
+      29,
+      52,
+      53,
+      54,
+      55,
+      63,
+    ]);
+    expect(events.skip(21), [
+      GmSysex.requestEditBuffer(),
+      GmIdentity.request(),
+    ]);
+    expect(studio.amp.live, isFalse);
+    expect(studio.amp.values[29], 34);
+    expect(studio.midi.verifiedIdentity?.firmware, '1.16');
+  });
+
+  scenario('an audition owns Live until the readback finishes', (
+    tester,
+    studio,
+    driver,
+  ) async {
+    driver.interrupted = 0;
+    await studio.midi.connect('A', 'A');
+    await tester.pump();
+    studio.enableLive();
+    final hold = Completer<void>();
+    final respond = driver.onWrite!;
+    driver.onWrite = (bytes) async {
+      if (bytes.first == 0xb0 && bytes[1] == 31) await hold.future;
+      await respond(bytes);
+    };
+    final attempt = studio.amp.audition({...studio.app.values, 29: 34});
+    await tester.pump();
+    expect(studio.amp.auditioning, isTrue);
+    expect(studio.amp.canSendLive(29), isFalse);
+    expect(() => studio.edit(29, 85), throwsStateError);
+    expect(driver.writes.where((m) => m.bytes.first == 0xb0), hasLength(1));
+    hold.complete();
+    await attempt;
+    await tester.pump();
+    expect(studio.amp.auditioning, isFalse);
+    expect(studio.amp.values[29], 34);
+    expect(studio.amp.live, isFalse);
+  });
+
+  scenario('Live cannot carry over from APP or opening a library', (
+    tester,
+    studio,
+    driver,
+  ) async {
+    driver.interrupted = 0;
+    await studio.midi.connect('A', 'A');
+    await tester.pump();
+    studio.enableLive();
+    studio.switchMemory();
+    expect(studio.amp.live, isFalse);
+    studio.enableLive();
+    studio.switchMemory();
+    expect(studio.amp.live, isFalse);
+    studio.enableLive();
+    studio.openLibrary();
+    expect(studio.amp.live, isFalse);
+    studio.switchMemory();
+    studio.edit(29, 66);
+    await tester.pump();
+    expect(driver.writes, hasLength(3));
+  });
+
+  scenario('a stored record alone cannot select a sounding tone', (
+    tester,
+    studio,
+    driver,
+  ) async {
+    driver.interrupted = 0;
+    await studio.midi.connect('A', 'A');
+    await tester.pump();
+    studio.enableLive();
+    final original = studio.amp.rawValues;
+    final stored = GmPreset.fromValues({...original, 29: 99});
+    driver.emit(GmSysex.reportPreset(17, stored));
+    await tester.pump();
+    expect(studio.amp.live, isFalse);
+    expect(studio.amp.rawValues, original);
+    expect(studio.amp.slotKnown, isFalse);
+    expect(studio.amp.panelCurrent, isFalse);
+    expect(studio.amp.hasStoreSource, isFalse);
+    expect(studio.enableLive, throwsStateError);
+    expect(driver.writes, hasLength(3));
+  });
+}

@@ -1,0 +1,57 @@
+name: OpenMeister (Deluxe 40) defect
+description: Report a reproducible panel, library, backup, read probe or MIDI problem.
+title: "[Defect] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For unexpected device writes, data exposure or other security concerns, follow SECURITY.md privately.
+        Do not upload banks, raw captures, logs, identifying screenshots or proprietary files.
+        Reproduce offline when possible. Do not repeat a risky operation on equipment.
+  - type: input
+    id: version
+    attributes:
+      label: Version or source revision
+      description: Include the commit if known and how the app was built or installed.
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Operating system and version
+      description: Include browser and version for web, or viewport and scaling for layout defects.
+    validations:
+      required: true
+  - type: dropdown
+    id: environment
+    attributes:
+      label: Connection during the incident
+      options:
+        - Offline
+        - Simulator or virtual MIDI
+        - Wired hardware
+        - Wireless hardware
+        - Unknown or unrelated
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps leading up to the problem
+      description: Use synthetic names. Include the initial app state, input format and actions.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: Mention the relevant reference version or documented behavior if known.
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: Observed result
+      description: Summarize any error in your own words. Include frequency and the last working version if known.
+    validations:
+      required: true

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=OpenMeister
+Icon=org.openhkamp.openmeister40
+Comment=Edit GrandMeister Deluxe 40 presets and open memory libraries
+Exec=openmeister40 %F
+Terminal=false
+Categories=AudioVideo;Audio;Midi;
+MimeType=application/x-gm40memory;application/x-openmeister40-sysex;
+StartupNotify=true

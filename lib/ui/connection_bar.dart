@@ -1,0 +1,222 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../midi/transport.dart';
+import '../session/amp_session.dart';
+import 'wordmark.dart';
+
+/// Cross-platform connection status. An open port alone is never a verified amplifier.
+/// The editor rebuilds this bar when the workstation reports a change.
+class ConnectionBar extends StatelessWidget implements PreferredSizeWidget {
+  const ConnectionBar({
+    super.key,
+    required this.midi,
+    required this.amp,
+    required this.finding,
+    required this.onConnect,
+    required this.onRetry,
+  });
+
+  final MidiTransport midi;
+  final AmpSession amp;
+  final bool finding;
+  final VoidCallback? onConnect;
+  final VoidCallback? onRetry;
+
+  // Scaffold uses this as an upper bound. The bar stays at 62 points unless
+  // the user's text size needs more space for the two status lines.
+  @override
+  Size get preferredSize => const Size.fromHeight(160);
+
+  @override
+  Widget build(BuildContext context) {
+    final identity = midi.verifiedIdentity;
+    final firmware = identity?.firmware ?? 'unknown';
+    final offline =
+        !amp.connected && midi.inputId == null && midi.wmiHost == null;
+    final failed =
+        amp.connected &&
+        !amp.simulated &&
+        !amp.panelCurrent &&
+        !amp.reading &&
+        amp.error != null;
+    final retry =
+        failed ||
+        (amp.connected &&
+            !amp.simulated &&
+            midi.canCheckIdentity &&
+            identity == null &&
+            !midi.checkingIdentity &&
+            !amp.busy);
+    const warning = Color(0xffffbf65);
+    const neutral = Color(0xffb9c9de);
+    final (status, detail, color) = switch (true) {
+      _ when finding => (
+        'Finding MIDI devices…',
+        'Checking available interfaces',
+        neutral,
+      ),
+      _ when amp.simulated => ('Simulator', 'No physical MIDI output', neutral),
+      _ when offline => (
+        'Amp offline',
+        'Edit presets offline or connect via MIDI',
+        const Color(0xffff8888),
+      ),
+      _ when !amp.connected => (
+        'Reconnecting…',
+        'Waiting for MIDI interface',
+        warning,
+      ),
+      _ when amp.awaitingRecovery && midi.canCheckIdentity => (
+        'No amp reply',
+        'Checking again automatically',
+        warning,
+      ),
+      _ when failed => (
+        amp.error!.startsWith('Timed out') ? 'No amp reply' : 'Amp read failed',
+        'Check MIDI IN and OUT',
+        warning,
+      ),
+      _ when identity != null && amp.recoveredDraft => (
+        'Deluxe 40 connected',
+        'Local draft kept · Live off',
+        warning,
+      ),
+      _ when identity != null && midi.needsOutputCheck => (
+        'Speaker jack changed',
+        amp.hasLocalDraft
+            ? 'Draft kept · Read current tone in Settings'
+            : 'Output power unconfirmed',
+        warning,
+      ),
+      _ when identity != null => (
+        'Deluxe 40 connected',
+        'Firmware $firmware · ${amp.live ? "Live" : "Live off"}',
+        const Color(0xff69e6ae),
+      ),
+      _ when amp.reading || midi.checkingIdentity => (
+        'Waiting for amp…',
+        'MIDI interface open',
+        neutral,
+      ),
+      _ => (
+        'Amp unconfirmed',
+        retry
+            ? midi.identityIssue ?? 'Retry to identify the amp'
+            : 'Monitor only · Check MIDI settings',
+        warning,
+      ),
+    };
+
+    return Material(
+      color: const Color(0xff101b2b),
+      child: SafeArea(
+        bottom: false,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 62),
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          child: LayoutBuilder(
+            builder: (context, box) {
+              final showBrand = box.maxWidth >= 692;
+              final statusBlock = Row(
+                children: [
+                  Icon(Icons.circle, size: 11, color: color),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Semantics(
+                      liveRegion: true,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            status,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: color,
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          Text(
+                            detail,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Color(0xffb9c9de),
+                              fontSize: 13,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              );
+              final actions = Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  if (retry)
+                    IconButton(
+                      tooltip: 'MIDI settings',
+                      onPressed: onConnect,
+                      icon: const Icon(Icons.settings),
+                    ),
+                  Flexible(
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: retry
+                            ? warning
+                            : const Color(0xff65caff),
+                        foregroundColor: const Color(0xff031424),
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        minimumSize: const Size(88, 46),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        textStyle: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      onPressed: finding
+                          ? null
+                          : retry
+                          ? onRetry
+                          : onConnect,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          retry
+                              ? 'Retry'
+                              : offline
+                              ? 'Connect amp'
+                              : 'MIDI settings',
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              );
+              return Row(
+                children: [
+                  Expanded(child: statusBlock),
+                  const SizedBox(width: 8),
+                  if (showBrand) ...[
+                    SizedBox(
+                      width: (box.maxWidth - 478).clamp(200.0, 312.0),
+                      child: const FittedBox(child: MeisterWordmark()),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  Expanded(child: actions),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}

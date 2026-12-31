@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-gm40memory">
+    <comment>GrandMeister Deluxe 40 memory</comment>
+    <glob pattern="*.gm40memory"/>
+  </mime-type>
+  <mime-type type="application/x-openmeister40-sysex">
+    <comment>GrandMeister Deluxe 40 SysEx bank</comment>
+    <magic priority="60">
+      <match type="string" offset="0" value="\xF0\x00\x20\x44\x00\x10\x00\x0A\x00\x41"/>
+    </magic>
+  </mime-type>
+</mime-info>

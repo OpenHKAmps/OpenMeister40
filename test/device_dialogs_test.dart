@@ -1,0 +1,1216 @@
+@TestOn('vm')
+library;
+
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:openmeister40/midi/transport.dart';
+import 'package:openmeister40/protocol/sysex.dart';
+import 'package:openmeister40/session/amp_session.dart';
+import 'package:openmeister40/session/simulated_amp.dart';
+import 'package:openmeister40/session/workstation.dart';
+import 'package:openmeister40/storage/catalog.dart';
+import 'package:openmeister40/storage/exchange.dart';
+import 'package:openmeister40/ui/amp_control.dart';
+import 'package:openmeister40/ui/amp_editor.dart';
+import 'package:openmeister40/ui/bank_comparison.dart';
+import 'package:openmeister40/ui/amp_display.dart';
+import 'package:openmeister40/ui/preset_menu.dart';
+import 'package:openmeister40/ui/remote.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'support/fake_midi_driver.dart';
+
+class _WiredFixture extends FakeMidiDriver {
+  static const identity = [
+    240,
+    126,
+    0,
+    6,
+    2,
+    0,
+    32,
+    68,
+    16,
+    0,
+    9,
+    0,
+    49,
+    46,
+    49,
+    54,
+    247,
+  ];
+
+  @override
+  Future<List<MidiPort>> discover() async => [
+    MidiPort(
+      'A',
+      'Duplex',
+      canReceive: true,
+      canSend: true,
+      connected: opened.contains('A'),
+      wired: true,
+    ),
+  ];
+}
+
+void main() {
+  for (final stale in [true, false]) {
+    testWidgets(
+      stale
+          ? 'Mute intent cannot silently turn into Unmute'
+          : 'Interrupted unmute does not leave a positive mute claim',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1024, 748));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final driver = _WiredFixture();
+        final model = SimulatedAmp();
+        if (!stale) model.exchange([176, 9, 127]);
+        void emit(List<int> bytes) =>
+            driver.sources.add((id: 'A', bytes: bytes));
+        driver.onWrite = (message) {
+          if (GmIdentity.isRequest(message)) {
+            emit(_WiredFixture.identity);
+            return;
+          }
+          final response = model.exchange(message);
+          if (!stale && message.length == 3 && message[1] == 9) {
+            emit([176, 4, 79]);
+            return;
+          }
+          emit(response);
+        };
+        final midi = MidiTransport(driver: driver);
+        final root = Directory.systemTemp.createTempSync('om40-mute-');
+        addTearDown(() => root.deleteSync(recursive: true));
+        final catalog = Catalog(root: root);
+        await tester.runAsync(catalog.open);
+        final studio = Workstation(catalog, midi, root: root);
+        await tester.pumpWidget(MaterialApp(home: Remote(studio: studio)));
+        await midi.refresh();
+        await midi.connect('A', 'A');
+        await tester.pumpAndSettle();
+        AmpEditor editor() => tester.widget<AmpEditor>(find.byType(AmpEditor));
+        expect(midi.allowsMute, true);
+        expect(editor().muted, !stale);
+        driver.writes.clear();
+        if (stale) model.exchange([176, 9, 127]);
+        expect(model.muted, true);
+        editor().onAction(EditorAction.mute);
+        await tester.pumpAndSettle();
+        final commands = driver.writes
+            .map((e) => e.bytes)
+            .where((b) => b.length == 3)
+            .toList();
+        if (stale) {
+          expect(commands, isEmpty);
+          expect(editor().muted, isTrue);
+          expect(model.muted, true);
+        } else {
+          expect(commands, [
+            [0xb0, 9, 0],
+          ]);
+          expect(model.muted, false);
+          expect(studio.amp.reportedMute, isNot(true));
+        }
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    );
+  }
+  testWidgets('Managing the same bank preserves the unsaved APP sound', (
+    t,
+  ) async {
+    await t.binding.setSurfaceSize(const Size(1024, 748));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    final dir = Directory.systemTemp.createTempSync('om40-manage-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final catalog = Catalog(root: dir);
+    await t.runAsync(catalog.open);
+    final studio = Workstation(
+      catalog,
+      MidiTransport(driver: FakeMidiDriver()),
+      root: dir,
+    );
+    await t.pumpWidget(MaterialApp(home: Remote(studio: studio)));
+    studio.edit(56, 99);
+    await t.pumpAndSettle();
+    expect(studio.app.values[56], 99);
+    t.widget<AmpEditor>(find.byType(AmpEditor)).onAction(EditorAction.library);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Manage'));
+    await t.pumpAndSettle();
+    expect(find.text('Discard'), findsOneWidget);
+    expect(studio.app.values[56], 99);
+    expect(studio.app.toneRevert, isNotNull);
+    await t.tap(find.text('Discard'));
+    await t.pumpAndSettle();
+    expect(studio.app.values[56], 99);
+  });
+
+  for (final (wired, verified) in [
+    (false, false),
+    (true, false),
+    (true, true),
+  ]) {
+    testWidgets(
+      'Route-specific controls and mute feedback (wired $wired, identity $verified)',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1024, 748));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final driver = wired ? _WiredFixture() : FakeMidiDriver();
+        final model = SimulatedAmp();
+        driver.onWrite = (message) {
+          if (GmIdentity.isRequest(message)) {
+            if (verified) {
+              driver.sources.add((id: 'A', bytes: _WiredFixture.identity));
+            }
+            return;
+          }
+          driver.sources.add((id: 'A', bytes: model.exchange(message)));
+        };
+        final midi = MidiTransport(driver: driver);
+        final root = Directory.systemTemp.createTempSync('openmeister-routes-');
+        addTearDown(() => root.deleteSync(recursive: true));
+        final catalog = Catalog(root: root);
+        await tester.runAsync(catalog.open);
+        final studio = Workstation(catalog, midi, root: root);
+        await tester.pumpWidget(MaterialApp(home: Remote(studio: studio)));
+        await midi.refresh();
+        await midi.connect('A', 'A');
+        await tester.pumpAndSettle();
+        AmpEditor editor() => tester.widget<AmpEditor>(find.byType(AmpEditor));
+        Future<void> action(EditorAction event) async {
+          editor().onAction(event);
+          await tester.pumpAndSettle();
+        }
+
+        Future<void> press(String name) async {
+          final control = find.text(name);
+          await tester.ensureVisible(control);
+          await tester.pumpAndSettle();
+          await tester.tap(control);
+          await tester.pumpAndSettle();
+        }
+
+        expect(midi.allowsLive, verified);
+        if (verified) {
+          expect(find.text('Deluxe 40 connected'), findsOneWidget);
+          expect(find.text('Firmware 1.16 · Live off'), findsOneWidget);
+        }
+        await action(EditorAction.settings);
+        expect(find.text('APP Omni mode'), findsOneWidget);
+        expect(find.text('AMPLIFIER'), findsOneWidget);
+        expect(find.text('Keep EQ across presets'), findsNothing);
+        expect(find.text('Keep Power Soak across presets'), findsNothing);
+        expect(
+          find.text('Edit amplifier settings'),
+          verified ? findsOneWidget : findsNothing,
+        );
+        expect(
+          find.text('Set amplifier Power Soak'),
+          verified ? findsOneWidget : findsNothing,
+        );
+        expect(find.text('Transfer history'), findsOneWidget);
+        expect(find.text('Read current tone'), findsOneWidget);
+        if (verified) {
+          expect(find.text('1.16'), findsOneWidget);
+          expect(studio.amp.config, isNotNull);
+          expect(
+            find.text('AMP global EQ and Power Soak unknown'),
+            findsNothing,
+          );
+          await press('Edit amplifier settings');
+          for (final name in ['Global power amp EQ', 'Global power soak']) {
+            expect(find.widgetWithText(SwitchListTile, name), findsNothing);
+          }
+          final review = find.widgetWithText(TextButton, 'Review changes');
+          expect(tester.widget<TextButton>(review).onPressed, isNull);
+          await press('Omni mode');
+          await press('Review changes');
+          expect(find.text('Confirm SETTINGS'), findsOneWidget);
+          expect(
+            find.textContaining('Global EQ and Power Soak stay unchanged'),
+            findsOneWidget,
+          );
+          expect(find.byType(Checkbox), findsNothing);
+          await press('Cancel');
+          expect(studio.amp.omni, isFalse);
+          await action(EditorAction.settings);
+          // APP Omni changes incoming filtering only. It cannot make the
+          // amplifier listen to a different outgoing channel.
+          await press('APP Omni mode');
+          expect(studio.amp.omni, isTrue);
+          driver.sources.add((
+            id: 'A',
+            // Isolate receiver filtering from a speaker jack transition.
+            bytes: GmSysex.reportConfig([1, 0, 0, 0]),
+          ));
+          await tester.pumpAndSettle();
+          final liveSwitch = find.widgetWithText(SwitchListTile, 'Live edits');
+          expect(tester.widget<SwitchListTile>(liveSwitch).onChanged, isNull);
+          expect(
+            find.textContaining('Set APP MIDI channel to 2'),
+            findsOneWidget,
+          );
+          expect(studio.amp.channel, 1);
+          await press('APP Omni mode');
+          await press('Read amp settings');
+          expect(find.textContaining('Set APP MIDI channel'), findsNothing);
+          expect(studio.amp.live, isFalse);
+          await press('Live edits');
+          expect(studio.amp.live, isTrue);
+          expect(find.text('Firmware 1.16 · Live'), findsOneWidget);
+          await press('Audition APP slot 1');
+          expect(find.text('Audition the APP tone?'), findsOneWidget);
+          await press('Cancel');
+          await action(EditorAction.settings);
+          await press('Live edits');
+          expect(studio.amp.live, isFalse);
+        } else {
+          expect(
+            find.textContaining(
+              wired
+                  ? 'identity unconfirmed. Try Global Settings'
+                  : 'same wired MIDI interface',
+            ),
+            findsOneWidget,
+          );
+          expect(find.text('Live edits'), findsNothing);
+          if (wired) {
+            expect(find.text('Deluxe 40 identity unconfirmed'), findsOneWidget);
+            expect(find.text('1.16'), findsNothing);
+          }
+        }
+        await press('Expression pedals');
+        expect(find.byType(Slider), verified ? findsNWidgets(2) : findsNothing);
+        expect(find.textContaining('Even at 127'), findsOneWidget);
+        await press('Close');
+        await action(EditorAction.store);
+        expect(studio.storing, verified);
+        if (verified) {
+          await action(EditorAction.store);
+        } else {
+          await action(EditorAction.transfer);
+          expect(
+            find.textContaining('AMP writes are unavailable'),
+            findsOneWidget,
+          );
+        }
+        await action(EditorAction.compareHold);
+        expect(find.byType(ComparisonPage), findsOneWidget);
+        expect(catalog.items.length, 1);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        final power = editor().values[30];
+        editor().onChange(30, power == 0 ? 127 : 0);
+        await tester.pumpAndSettle();
+        expect(editor().values[30], power);
+        final beforeMute = driver.writes.length;
+        if (verified) studio.enableLive();
+        editor().onAction(EditorAction.mute);
+        editor().onAction(EditorAction.mute);
+        await tester.pumpAndSettle();
+        if (verified) {
+          expect(find.byType(AlertDialog), findsNothing);
+          expect(editor().muted, isTrue);
+          expect(studio.amp.live, isFalse);
+          expect(find.textContaining('Live edits are now off'), findsOneWidget);
+          await action(EditorAction.mute);
+          expect(find.byType(AlertDialog), findsNothing);
+          expect(editor().muted, isFalse);
+          expect(driver.writes.skip(beforeMute).map((m) => m.bytes), [
+            for (final value in [127, 0]) ...[
+              GmSysex.requestConfig(),
+              GmSysex.requestConfig(),
+              [0xb0, 9, value],
+              GmSysex.requestConfig(),
+            ],
+          ]);
+          driver.writes.removeRange(beforeMute, driver.writes.length);
+          // A parameter report between the requested configuration and the
+          // confirmation must not allow a toggle from stale configuration.
+          driver.onWrite = (message) {
+            driver.sources.add((
+              id: 'A',
+              bytes: GmSysex.reportConfig([0, 0, 0, 0]),
+            ));
+            driver.sources.add((
+              id: 'A',
+              bytes: GmSysex.reportParameter(9, 127),
+            ));
+          };
+          await action(EditorAction.mute);
+          expect(find.text('Confirm MUTE'), findsNothing);
+          expect(find.text('Confirm UNMUTE'), findsNothing);
+          expect(find.textContaining('mute setting again'), findsOneWidget);
+        } else {
+          expect(find.text('Confirm MUTE'), findsNothing);
+          expect(
+            find.textContaining(
+              wired
+                  ? 'AMP mute unavailable. Identity timed out.'
+                  : 'same wired MIDI interface',
+            ),
+            findsOneWidget,
+          );
+        }
+        studio.amp.receive(GmSysex.reportConfig([0, 1, 0, 0]));
+        await tester.pumpAndSettle();
+        expect(editor().muted, isTrue);
+        studio.amp.receive([0xb0, 9, 0]);
+        await tester.pumpAndSettle();
+        expect(studio.amp.config!.globalMute, isTrue);
+        expect(studio.amp.reportedMute, isNull);
+        expect(editor().muted, isFalse);
+        expect(
+          driver.writes.every(
+            (m) =>
+                GmSysex.isReadRequest(m.bytes) || GmIdentity.isRequest(m.bytes),
+          ),
+          isTrue,
+        );
+        await action(EditorAction.memory);
+        expect(editor().hardware, isFalse);
+        editor().onChange(30, 127);
+        await tester.pumpAndSettle();
+        expect(editor().values[30], 127);
+        await action(EditorAction.store);
+        await action(EditorAction.memory);
+        expect(editor().hardware, verified);
+        expect(studio.storing, isTrue);
+        if (verified) await action(EditorAction.memory);
+        await action(EditorAction.store);
+        expect(studio.storing, isFalse);
+        await action(EditorAction.mute);
+        expect(studio.muted, isTrue);
+        await studio.switchConnection(true);
+        await tester.pumpAndSettle();
+        expect(editor().muted, isFalse);
+        await action(EditorAction.mute);
+        expect(editor().muted, isTrue);
+        editor().onChange(57, editor().values[57] == 0 ? 127 : 0);
+        await tester.pumpAndSettle();
+        expect(editor().muted, isTrue);
+        editor().onChange(31, 42);
+        await tester.pumpAndSettle();
+        expect(editor().muted, isTrue);
+        await action(EditorAction.mute);
+        expect(editor().muted, isFalse);
+        expect(studio.muted, isTrue, reason: 'APP mute stays independent');
+        await tester.pumpWidget(const SizedBox());
+        await driver.sources.close();
+        await driver.setup.close();
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    );
+  }
+
+  testWidgets(
+    'Reading the tone keeps settings in place while power access expires',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 1500));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final driver = _WiredFixture();
+      final model = SimulatedAmp();
+      driver.onWrite = (bytes) {
+        void reply(List<int> data) =>
+            driver.sources.add((id: 'A', bytes: data));
+        if (GmIdentity.isRequest(bytes)) return reply(_WiredFixture.identity);
+        if (GmSysex.decode(bytes).command == 0x10) {
+          return reply(GmSysex.reportConfig([16, 0, 36, 1]));
+        }
+        reply(model.exchange(bytes));
+      };
+      final midi = MidiTransport(driver: driver);
+      final root = Directory.systemTemp.createTempSync('openmeister-refresh-');
+      addTearDown(() => root.deleteSync(recursive: true));
+      final catalog = Catalog(root: root);
+      await tester.runAsync(catalog.open);
+      final studio = Workstation(catalog, midi, root: root);
+      await tester.pumpWidget(MaterialApp(home: Remote(studio: studio)));
+      await midi.refresh();
+      await midi.connect('A', 'A');
+      await tester.pumpAndSettle();
+      tester
+          .widget<AmpEditor>(find.byType(AmpEditor))
+          .onAction(EditorAction.settings);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Live edits'));
+      await tester.pumpAndSettle();
+      expect(studio.amp.live, isTrue);
+      final close = find.byTooltip('Close settings');
+      final read = find.text('Read current tone');
+      final power = find.widgetWithText(ListTile, 'Set amplifier Power Soak');
+      final closePosition = tester.getCenter(close);
+      final readPosition = tester.getCenter(read);
+      expect(tester.widget<ListTile>(power).onTap, isNotNull);
+      await tester.tap(read);
+      await tester.pumpAndSettle();
+      expect(studio.amp.live, isFalse);
+      expect(midi.allowsSpeakerOff, isFalse);
+      expect(tester.getCenter(close), closePosition);
+      expect(tester.getCenter(read), readPosition);
+      expect(tester.widget<ListTile>(power).onTap, isNull);
+      expect(find.textContaining('No speaker cable detected'), findsNothing);
+
+      await tester.tap(find.text('Read amp settings'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<ListTile>(power).onTap, isNotNull);
+      expect(tester.getCenter(close), closePosition);
+      expect(
+        driver.writes.every(
+          (write) =>
+              GmSysex.isReadRequest(write.bytes) ||
+              GmIdentity.isRequest(write.bytes),
+        ),
+        isTrue,
+      );
+      await tester.pumpWidget(const SizedBox());
+      await driver.sources.close();
+      await driver.setup.close();
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
+
+  testWidgets(
+    'Settings review accepts matching heartbeats but rejects changed bytes or a new route',
+    (tester) async {
+      final driver = _WiredFixture();
+      final model = SimulatedAmp();
+      driver.onWrite = (message) {
+        final response = GmIdentity.isRequest(message)
+            ? _WiredFixture.identity
+            : model.exchange(message);
+        driver.sources.add((id: 'A', bytes: response));
+      };
+      final midi = MidiTransport(driver: driver);
+      final root = Directory.systemTemp.createTempSync(
+        'openmeister-heartbeat-',
+      );
+      addTearDown(() => root.deleteSync(recursive: true));
+      final catalog = Catalog(root: root);
+      await tester.runAsync(catalog.open);
+      final studio = Workstation(catalog, midi, root: root);
+      await tester.pumpWidget(MaterialApp(home: Remote(studio: studio)));
+      await midi.refresh();
+      await midi.connect('A', 'A');
+      await tester.pumpAndSettle();
+
+      Future<void> press(String name) async {
+        final button = find.text(name);
+        await tester.ensureVisible(button);
+        await tester.pumpAndSettle();
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> editOmni() async {
+        tester
+            .widget<AmpEditor>(find.byType(AmpEditor))
+            .onAction(EditorAction.settings);
+        await tester.pumpAndSettle();
+        await press('Edit amplifier settings');
+        await press('Omni mode');
+      }
+
+      studio.enableLive();
+      studio.edit(56, 72);
+      await tester.pumpAndSettle();
+      expect(studio.amp.toneRevert, isNotNull);
+      driver.writes.clear();
+      await editOmni();
+      final baseline = studio.amp.config!;
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(studio.amp.config, isNot(same(baseline)));
+      expect(studio.amp.config!.bytes, baseline.bytes);
+      await press('Review changes');
+      expect(find.text('Confirm SETTINGS'), findsOneWidget);
+      await press('Cancel');
+      expect(studio.amp.live, isTrue);
+      expect(studio.amp.toneRevert, isNotNull);
+      studio.amp.disableLive();
+
+      await editOmni();
+      // Change only the modified bit. Jack changes have their own recheck.
+      driver.sources.add((id: 'A', bytes: GmSysex.reportConfig([0, 0, 0, 2])));
+      await press('Review changes');
+      expect(find.text('Confirm SETTINGS'), findsNothing);
+      expect(find.textContaining('Settings changed'), findsOneWidget);
+
+      await editOmni();
+      await midi.disconnect();
+      await midi.connect('A', 'A');
+      await tester.pumpAndSettle();
+      expect(studio.amp.config!.bytes, baseline.bytes);
+      await press('Review changes');
+      expect(find.text('Confirm SETTINGS'), findsNothing);
+      expect(
+        driver.writes.every(
+          (write) =>
+              GmSysex.isReadRequest(write.bytes) ||
+              GmIdentity.isRequest(write.bytes),
+        ),
+        isTrue,
+      );
+      await tester.pumpWidget(const SizedBox());
+      await driver.sources.close();
+      await driver.setup.close();
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
+
+  testWidgets(
+    'Wired Omni, EQ and Soak changes require separate reviews and readbacks',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(360, 640));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final driver = _WiredFixture();
+      final model = SimulatedAmp();
+      final config = [0, 6, 36, 1];
+      List<int>? sent;
+      final commands = <int>[];
+      driver.onWrite = (bytes) {
+        void respond(List<int> data) =>
+            driver.sources.add((id: 'A', bytes: data));
+        if (GmIdentity.isRequest(bytes)) return respond(_WiredFixture.identity);
+        final frame = GmSysex.decode(bytes);
+        commands.add(frame.command);
+        if (frame.command == 0x50) {
+          sent = frame.payload;
+          config.setRange(0, 3, frame.payload);
+        } else if (frame.command == 0x10) {
+          respond(GmSysex.reportConfig(config));
+        } else {
+          respond(model.exchange(bytes));
+        }
+      };
+      final midi = MidiTransport(driver: driver);
+      final root = Directory.systemTemp.createTempSync('openmeister-setup-');
+      addTearDown(() => root.deleteSync(recursive: true));
+      final catalog = Catalog(root: root);
+      await tester.runAsync(catalog.open);
+      final studio = Workstation(catalog, midi, root: root);
+      await tester.pumpWidget(MaterialApp(home: Remote(studio: studio)));
+      await midi.refresh();
+      await midi.connect('A', 'A');
+      await tester.pumpAndSettle();
+      tester
+          .widget<AmpEditor>(find.byType(AmpEditor))
+          .onAction(EditorAction.settings);
+      await tester.pumpAndSettle();
+      Future<void> press(String name) async {
+        final button = find.text(name);
+        await tester.ensureVisible(button);
+        await tester.pumpAndSettle();
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+      }
+
+      await press('Edit amplifier settings');
+      await press('Omni mode');
+      await press('Review changes');
+      expect(commands, [0, 0x10, 0x10]);
+      await tester.enterText(find.byType(TextField), 'SETTINGS');
+      await tester.pumpAndSettle();
+      await press('Send to AMP');
+      expect(sent, [16, 6, 36, 0]);
+      expect(commands, [
+        0,
+        0x10,
+        0x10,
+        0x10,
+        0x50,
+        0x10,
+      ], reason: studio.amp.error);
+      expect(studio.amp.omni, isTrue);
+      expect(studio.amp.config?.bytes, [16, 6, 36, 1]);
+      expect(find.text('AMP readback matched SETTINGS.'), findsOneWidget);
+
+      Future<void> settings() async {
+        tester
+            .widget<AmpEditor>(find.byType(AmpEditor))
+            .onAction(EditorAction.settings);
+        await tester.pumpAndSettle();
+      }
+
+      // Without a speaker indication the mode is blocked even below the UI.
+      config[3] = 0;
+      await studio.amp.requestConfig();
+      expect(studio.amp.panelCurrent, isFalse);
+      await tester.pump(const Duration(milliseconds: 220));
+      await tester.pumpAndSettle();
+      expect(studio.amp.panelCurrent, isTrue);
+      await settings();
+      expect(
+        find.textContaining('No speaker cable detected at the amp'),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<SwitchListTile>(
+              find.widgetWithText(SwitchListTile, 'Global power soak'),
+            )
+            .onChanged,
+        isNull,
+      );
+      final soak = studio.amp.prepareSettings(globalSoak: false);
+      expect(() => midi.prepareWrite([soak.message]), throwsStateError);
+      final mixed = studio.amp.prepareSettings(globalEq: false, omni: false);
+      expect(() => midi.prepareWrite([mixed.message]), throwsStateError);
+      await press('Global power amp EQ');
+      expect(find.text('Confirm EQ'), findsOneWidget);
+      expect(find.byType(Checkbox), findsNothing);
+      await press('Cancel');
+      expect(commands.where((c) => c == 0x50), hasLength(1));
+      await settings();
+      await press('Global power amp EQ');
+      await tester.enterText(find.byType(TextField), 'EQ');
+      await tester.pumpAndSettle();
+      await press('Send to AMP');
+      expect(sent, [16, 6, 32, 0]);
+      expect(studio.amp.config?.globalEq, isFalse);
+      expect(studio.amp.config?.globalSoak, isTrue);
+
+      await settings();
+      final beforeCheck = commands.length;
+      config[3] = 1;
+      await press('Recheck speaker jack');
+      await tester.pump(const Duration(milliseconds: 220));
+      await tester.pumpAndSettle();
+      expect(commands.skip(beforeCheck), [0x10, 0, 0x10]);
+      expect(
+        find.textContaining('Speaker cable detected at the amp'),
+        findsOneWidget,
+      );
+      // The cable indication can change between viewing and reviewing.
+      config[3] = 2; // Modified bit set, speaker plug bit clear.
+      await press('Global power soak');
+      expect(find.text('Confirm SOAK'), findsNothing);
+      await tester.pump(const Duration(milliseconds: 220));
+      await tester.pumpAndSettle();
+      expect(commands.skip(beforeCheck), [0x10, 0, 0x10, 0x10, 0, 0x10]);
+      expect(midi.allowsGlobalSoak, isFalse);
+      await settings();
+      config[3] = 1;
+      await press('Recheck speaker jack');
+      await tester.pump(const Duration(milliseconds: 220));
+      await tester.pumpAndSettle();
+      await press('Global power soak');
+      await tester.enterText(find.byType(TextField), 'SOAK');
+      await tester.pumpAndSettle();
+      final send = find.widgetWithText(TextButton, 'Send to AMP');
+      expect(tester.widget<TextButton>(send).onPressed, isNull);
+      await tester.ensureVisible(find.byType(Checkbox));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(Checkbox));
+      await tester.pumpAndSettle();
+      await press('Send to AMP');
+      expect(sent, [16, 6, 0, 0]);
+      expect(studio.amp.config?.globalSoak, isFalse);
+      expect(midi.allowsPower, isTrue);
+      expect(midi.allowsPowerTransfer, isFalse);
+      await tester.pumpWidget(const SizedBox());
+      await driver.sources.close();
+      await driver.setup.close();
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
+
+  testWidgets(
+    'Wired transfer blocks mixed power after backup and allows matching Store review',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1024, 748));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final driver = _WiredFixture();
+      final model = SimulatedAmp();
+      final bank = GmSysex.decode(model.exchange(GmSysex.requestBank())).bank
+          .toList();
+      // APP and the AMP edit buffer both start silent. Only slot 8 differs.
+      bank[7] = GmPreset.fromValues({...bank[7].values, 30: 31});
+      final baseline = GmSysex.reportBank(bank);
+      driver.onWrite = (bytes) {
+        driver.sources.add((
+          id: 'A',
+          bytes: GmIdentity.isRequest(bytes)
+              ? _WiredFixture.identity
+              : GmSysex.decode(bytes).command == 1
+              ? baseline
+              : model.exchange(bytes),
+        ));
+      };
+      final midi = MidiTransport(driver: driver);
+      final root = Directory.systemTemp.createTempSync('openmeister-review-');
+      addTearDown(() => root.deleteSync(recursive: true));
+      final catalog = Catalog(root: root);
+      await tester.runAsync(catalog.open);
+      final studio = Workstation(catalog, midi, root: root);
+      await tester.pumpWidget(MaterialApp(home: Remote(studio: studio)));
+      await midi.refresh();
+      await midi.connect('A', 'A');
+      await tester.pumpAndSettle();
+      AmpEditor editor() => tester.widget<AmpEditor>(find.byType(AmpEditor));
+      Future<void> waitForReview(int backups) async {
+        // Catalog writes run on the filesystem outside Flutter's virtual clock.
+        for (var i = 0; i < 200 && catalog.items.length <= backups; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+          await tester.pump();
+        }
+        await tester.pumpAndSettle();
+        expect(catalog.items.where((m) => m.backup).length, backups);
+        expect(catalog.items.last.dump, baseline);
+      }
+
+      expect(midi.allowsStore, isTrue);
+      expect(midi.allowsRecall, isFalse);
+      editor().onAction(EditorAction.transfer);
+      await waitForReview(1);
+      expect(find.text('Power Soak mismatch'), findsOneWidget);
+      expect(find.textContaining('Check slot 8.'), findsOneWidget);
+      expect(find.text('Send to AMP'), findsNothing);
+      await tester.tap(find.text('Compare changes'));
+      await tester.pumpAndSettle();
+      final report = tester
+          .widget<ComparisonPage>(find.byType(ComparisonPage))
+          .comparison;
+      expect(
+        report.changes
+            .singleWhere((r) => r.slot == 7)
+            .fields
+            .map((f) => f.field),
+        contains('Power Soak'),
+      );
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      editor().onAction(EditorAction.store);
+      await tester.pumpAndSettle();
+      editor().onSelect(7);
+      await waitForReview(2);
+      expect(find.text('Power Soak mismatch'), findsOneWidget);
+      expect(find.text('Send to AMP'), findsNothing);
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      editor().onSelect(6);
+      await waitForReview(3);
+      expect(find.text('Confirm STORE 7'), findsOneWidget);
+      expect(find.byType(Checkbox), findsNothing);
+      final send = find.widgetWithText(TextButton, 'Send to AMP');
+      expect(tester.widget<TextButton>(send).onPressed, isNull);
+      await tester.enterText(find.byType(TextField), 'STORE 7');
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextButton>(send).onPressed, isNotNull);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      // A backup from another AMP may differ only in an unknown field.
+      // Even identical visible controls must not allow that byte to change.
+      final otherBank = bank.toList();
+      final raw = bank[0].bytes.toList();
+      raw[26] ^= 1;
+      otherBank[0] = GmPreset.fromBytes(raw);
+      await tester.runAsync(
+        () => catalog.add(fromDump(GmSysex.reportBank(otherBank), 'Other amp')),
+      );
+      studio.openLibrary();
+      await tester.pumpAndSettle();
+      editor().onAction(EditorAction.transfer);
+      await waitForReview(5);
+      expect(find.text('Reserved data mismatch'), findsOneWidget);
+      expect(find.text('Send to AMP'), findsNothing);
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      expect(
+        driver.writes.every(
+          (m) =>
+              GmSysex.isReadRequest(m.bytes) || GmIdentity.isRequest(m.bytes),
+        ),
+        isTrue,
+      );
+      await tester.pumpWidget(const SizedBox());
+      await driver.sources.close();
+      await driver.setup.close();
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
+
+  testWidgets(
+    'Verified model displays the panel address without authorizing a slot',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1024, 748));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final root = Directory.systemTemp.createTempSync('panel-hint-');
+      addTearDown(() => root.deleteSync(recursive: true));
+      final catalog = Catalog(root: root);
+      await tester.runAsync(catalog.open);
+      final driver = _WiredFixture();
+      final midi = MidiTransport(driver: driver);
+      final studio = Workstation(catalog, midi, root: root);
+      final tone = GmPreset.fromBytes(List.filled(32, 0));
+      var hint = 1;
+      void receive(List<int> bytes) =>
+          driver.sources.add((id: 'A', bytes: bytes));
+      driver.onWrite = (bytes) => receive(
+        GmIdentity.isRequest(bytes)
+            ? _WiredFixture.identity
+            : GmSysex.decode(bytes).command == 0x10
+            ? GmSysex.reportConfig([16, 0, 36, 0])
+            : GmSysex.reportPreset(hint, tone, editBuffer: true),
+      );
+      await tester.pumpWidget(MaterialApp(home: Remote(studio: studio)));
+      await midi.refresh();
+      await midi.connect('A', 'A');
+      await tester.pumpAndSettle();
+      List<String> lcd() => tester
+          .widgetList<AmpDisplay>(find.byType(AmpDisplay))
+          .map((display) => display.text)
+          .toList();
+      expect(lcd(), containsAll(['AMP 1B', '1', '2']));
+      expect(studio.slotKnown, isFalse);
+      expect(studio.original, isNull);
+      expect(studio.compare, throwsStateError);
+      final editor = tester.widget<AmpEditor>(find.byType(AmpEditor));
+      editor.onAction(EditorAction.storeHold);
+      await tester.pumpAndSettle();
+      expect(studio.storing, isFalse);
+      expect(driver.writes, hasLength(3));
+      expect(editor.globalEq, isTrue);
+      expect(editor.globalSoak, isTrue);
+      receive(_WiredFixture.identity);
+      await tester.pumpAndSettle();
+      expect(find.text('Extra identity reply'), findsOneWidget);
+      expect(midi.allowsMute, isFalse);
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      expect(find.text('Deluxe 40 connected'), findsOneWidget);
+      expect(midi.allowsMute, isTrue);
+      expect(studio.amp.live, isFalse);
+      expect(driver.writes.skip(3).map((m) => m.bytes), [
+        GmSysex.requestEditBuffer(),
+        GmIdentity.request(),
+      ]);
+      receive(GmSysex.reportPreset(3, tone, editBuffer: true));
+      await tester.pumpAndSettle();
+      expect(lcd(), contains('SLOT UNKNOWN'));
+      hint = 93;
+      await studio.amp.refresh();
+      await tester.pumpAndSettle();
+      expect(lcd(), containsAll(['AMP 24B', '24', '94']));
+      expect(
+        tester
+            .widgetList<AmpControl>(find.byType(AmpControl))
+            .where(
+              (c) => c.label.startsWith('Preset ') && c.value == 'Selected',
+            )
+            .map((c) => c.label),
+        ['Preset B'],
+      );
+      expect(studio.slotKnown, isFalse);
+      hint = 127;
+      await studio.amp.refresh();
+      await tester.pumpAndSettle();
+      expect(lcd(), containsAll(['AMP 32D', '32', '128']));
+      receive([0xc0, 4]);
+      receive(GmSysex.reportPreset(4, tone));
+      await tester.pumpAndSettle();
+      expect(studio.amp.panelSlotHint, isNull);
+      expect(studio.slotKnown, isTrue);
+      expect(studio.slot, 4);
+      await midi.disconnect();
+      await tester.pumpAndSettle();
+      expect(studio.amp.panelSlotHint, isNull);
+      await tester.pumpWidget(const SizedBox());
+      await driver.sources.close();
+      await driver.setup.close();
+    },
+  );
+
+  testWidgets(
+    'An unnumbered panel cannot imply a stored slot or overwrite target',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1024, 748));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final driver = FakeMidiDriver();
+      final amp = SimulatedAmp();
+      driver.onWrite = (message) =>
+          driver.sources.add((id: 'A', bytes: amp.exchange(message)));
+      final midi = MidiTransport(driver: driver);
+      final root = Directory.systemTemp.createTempSync('openmeister-unknown-');
+      addTearDown(() => root.deleteSync(recursive: true));
+      final catalog = Catalog(root: root);
+      await tester.runAsync(catalog.open);
+      final studio = Workstation(catalog, midi, root: root);
+      await tester.pumpWidget(MaterialApp(home: Remote(studio: studio)));
+      await midi.refresh();
+      await midi.connect('A', 'A');
+      await studio.amp.requestBank();
+      await tester.pumpAndSettle();
+      final displays = tester.widgetList<AmpDisplay>(find.byType(AmpDisplay));
+      expect(displays.first.number, isNull);
+      expect(
+        displays.map((lcd) => lcd.text),
+        containsAll(['CURRENT TONE', 'SLOT UNKNOWN']),
+      );
+      expect(displays.where((lcd) => lcd.text == '--').length, 2);
+      expect(studio.original, isNull);
+      expect(studio.changed, isEmpty);
+      expect(studio.compare, throwsStateError);
+      final hold = await tester.startGesture(
+        tester.getCenter(find.text('STORE')),
+      );
+      await tester.pump(const Duration(milliseconds: 3100));
+      await hold.up();
+      await tester.pumpAndSettle();
+      expect(find.textContaining('AMP slot unknown'), findsOneWidget);
+      expect(studio.storing, isFalse);
+      expect(driver.writes.length, 2);
+      await tester.tap(find.byType(AmpDisplay).first);
+      await tester.pumpAndSettle();
+      expect(tester.widget<PresetMenu>(find.byType(PresetMenu)).slot, isNull);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.byType(PresetMenu), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.text('Review recall'), findsNothing);
+      expect(find.textContaining('Preview only'), findsOneWidget);
+      await tester.tap(find.text('Preview'));
+      await tester.pumpAndSettle();
+      expect(studio.slotKnown, isTrue);
+      expect(studio.slot, 0);
+      studio.compare();
+      await studio.amp.refresh();
+      await tester.pumpAndSettle();
+      expect(studio.slotKnown, isFalse);
+      expect(studio.comparing, isFalse);
+      expect(
+        driver.writes.every((m) => GmSysex.isReadRequest(m.bytes)),
+        isTrue,
+      );
+      await tester.pumpWidget(const SizedBox());
+      await driver.sources.close();
+      await driver.setup.close();
+    },
+  );
+
+  testWidgets(
+    'Wired output review separates Preview, Recall and Speaker Off from Store',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1024, 748));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final driver = _WiredFixture();
+      var slot = 0;
+      var power = 0;
+      var plugged = true;
+      final sent = <List<int>>[];
+      driver.onWrite = (bytes) {
+        void reply(List<int> message) =>
+            driver.sources.add((id: 'A', bytes: message));
+        if (GmIdentity.isRequest(bytes)) return reply(_WiredFixture.identity);
+        if (bytes.first == 0xf0) {
+          final request = GmSysex.decode(bytes);
+          if (request.command == 0x10) {
+            return reply(GmSysex.reportConfig([16, 0, 36, plugged ? 1 : 0]));
+          }
+          if (request.command != 0 || !request.isEditBuffer) {
+            throw StateError('Unexpected read during output review');
+          }
+          final data = List.filled(32, 0)..[31] = power << 4;
+          return reply(
+            GmSysex.reportPreset(
+              slot,
+              GmPreset.fromBytes(data),
+              editBuffer: true,
+            ),
+          );
+        }
+        sent.add(bytes);
+        if (bytes.first == 0xc0) {
+          slot = bytes.last;
+        } else {
+          if (bytes.length != 3 || bytes.first != 0xb0 || bytes[1] != 30) {
+            throw StateError('Unexpected command during output review');
+          }
+          power = bytes.last ~/ 31;
+        }
+      };
+      final root = Directory.systemTemp.createTempSync('wired-output-');
+      addTearDown(() => root.deleteSync(recursive: true));
+      final catalog = Catalog(root: root);
+      await tester.runAsync(catalog.open);
+      final midi = MidiTransport(driver: driver);
+      final studio = Workstation(catalog, midi, root: root);
+      await tester.pumpWidget(MaterialApp(home: Remote(studio: studio)));
+      await midi.refresh();
+      await midi.connect('A', 'A');
+      await tester.pumpAndSettle();
+      AmpEditor editor() => tester.widget<AmpEditor>(find.byType(AmpEditor));
+      Future<void> press(String label) async {
+        final target = find.text(label);
+        await tester.ensureVisible(target);
+        await tester.pumpAndSettle();
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> confirm(String phrase) async {
+        await tester.enterText(find.byType(TextField), phrase);
+        await tester.pumpAndSettle();
+        final send = find.widgetWithText(TextButton, 'Send to AMP');
+        expect(tester.widget<TextButton>(send).onPressed, isNull);
+        final check = find.byType(Checkbox);
+        await tester.ensureVisible(check);
+        await tester.pumpAndSettle();
+        await tester.tap(check);
+        await tester.pumpAndSettle();
+        await press('Send to AMP');
+        for (var i = 0; i < 30 && studio.amp.busy; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        await tester.pumpAndSettle();
+        expect(studio.amp.error, isNull);
+      }
+
+      expect(midi.allowsPowerTransfer, isFalse);
+      final knob = find.byKey(const ValueKey('cc-30'));
+      await tester.drag(knob, const Offset(0, -60));
+      await tester.pumpAndSettle();
+      expect(find.byType(SimpleDialog), findsNothing);
+      expect(find.byType(AlertDialog), findsNothing);
+      studio.edit(21, 45);
+      await tester.pumpAndSettle();
+      await press('5 W');
+      expect(find.textContaining('Set Power Soak to 5 W'), findsOneWidget);
+      await press('Cancel');
+      expect(studio.amp.values[21], 45);
+      expect(editor().onRevert, isNotNull);
+      editor().onSelect(6);
+      await tester.pumpAndSettle();
+      expect(find.text('Preview'), findsOneWidget);
+      await press('Review recall');
+      expect(find.textContaining('bank 2C'), findsOneWidget);
+      await press('Cancel');
+      expect(studio.amp.values[21], 45);
+      expect(sent, isEmpty);
+
+      // The jack changed since the last report. Review must read it again.
+      plugged = false;
+      await press('5 W');
+      expect(find.text('Confirm POWER'), findsNothing);
+      expect(sent, isEmpty);
+      editor().onSelect(6);
+      await tester.pumpAndSettle();
+      expect(find.text('Review recall'), findsNothing);
+      await press('Cancel');
+      expect(studio.amp.values[21], 45);
+      expect(studio.amp.panelCurrent, isFalse);
+      await press('GLOBAL SETTINGS');
+      await press('Read current tone');
+      await press('Set amplifier Power Soak');
+      expect(find.widgetWithText(SimpleDialogOption, '5 W'), findsNothing);
+      await press('Speaker Off');
+      expect(find.textContaining('independent of Global Mute'), findsOneWidget);
+      await confirm('POWER');
+      expect(sent, [
+        [0xb0, 30, 0],
+      ]);
+
+      plugged = true;
+      await studio.amp.requestConfig();
+      expect(midi.allowsPower, isFalse);
+      await tester.pump(const Duration(milliseconds: 220));
+      await tester.pumpAndSettle();
+      expect(midi.allowsPower, isTrue);
+      await tester.tap(knob);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(SimpleDialogOption, '20 W'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('suitable speaker cabinet'), findsOneWidget);
+      await confirm('POWER');
+      expect(studio.amp.values[30], 93);
+      editor().onSelect(6);
+      await tester.pumpAndSettle();
+      await press('Review recall');
+      await confirm('RECALL 7');
+      expect(studio.amp.slot, 6);
+      expect(sent, [
+        [0xb0, 30, 0],
+        [0xb0, 30, 93],
+        [0xc0, 6],
+      ]);
+      await tester.pumpWidget(const SizedBox());
+      await driver.sources.close();
+      await driver.setup.close();
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
+
+  for (final size in [const Size(320, 568), const Size(1024, 748)]) {
+    testWidgets(
+      'Recall at $size requires both confirmations and survives cancel',
+      (tester) async {
+        await tester.binding.setSurfaceSize(size);
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final driver = FakeMidiDriver();
+        final amp = SimulatedAmp();
+        driver.onWrite = (message) =>
+            driver.sources.add((id: 'A', bytes: amp.exchange(message)));
+        final midi = MidiTransport.rehearsal(driver: driver);
+        final root = (await tester.runAsync(
+          () => Directory.systemTemp.createTemp('gh-ui'),
+        ))!;
+        addTearDown(() => root.delete(recursive: true));
+        final catalog = Catalog(root: root);
+        await tester.runAsync(catalog.open);
+        final studio = Workstation(catalog, midi, root: root);
+        await tester.pumpWidget(MaterialApp(home: Remote(studio: studio)));
+        await midi.refresh();
+        await midi.connect('A', 'A');
+        await tester.pumpAndSettle();
+        final commands = driver.writes.where(
+          (m) => !GmSysex.isReadRequest(m.bytes),
+        );
+        Future<void> press(String name) async {
+          final button = find.text(name);
+          await tester.ensureVisible(button);
+          await tester.pumpAndSettle();
+          await tester.tap(button);
+          await tester.pumpAndSettle();
+        }
+
+        Future<void> open() async {
+          tester.widget<AmpEditor>(find.byType(AmpEditor)).onSelect(6);
+          await tester.pumpAndSettle();
+          await press('Review recall');
+          expect(find.text('Confirm RECALL 7'), findsOneWidget);
+          expect(commands, isEmpty);
+        }
+
+        await open();
+        await press('Cancel');
+        await open();
+        final send = find.widgetWithText(TextButton, 'Send to AMP');
+        await tester.enterText(find.byType(TextField), 'RECALL 7');
+        await tester.pumpAndSettle();
+        expect(tester.widget<TextButton>(send).onPressed, isNull);
+        final check = find.byType(Checkbox);
+        await tester.ensureVisible(check);
+        await tester.pumpAndSettle();
+        await tester.tap(check);
+        await tester.pumpAndSettle();
+        await press('Send to AMP');
+        expect(commands.single.bytes, [0xc0, 6]);
+        expect(studio.amp.slot, 6);
+        await tester.pumpWidget(const SizedBox());
+        await driver.sources.close();
+        await driver.setup.close();
+      },
+    );
+  }
+}

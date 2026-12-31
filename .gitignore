@@ -1,0 +1,12 @@
+.research/
+.dart_tool/
+.flutter-plugins*
+build/
+.idea/
+*.iml
+.DS_Store
+.pub/
+coverage/
+
+/Builds/
+/ios/Flutter/LocalSigning.xcconfig

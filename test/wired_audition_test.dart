@@ -1,0 +1,316 @@
+@TestOn('vm')
+library;
+
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:openmeister40/midi/transport.dart';
+import 'package:openmeister40/protocol/sysex.dart';
+import 'package:openmeister40/session/simulated_amp.dart';
+import 'package:openmeister40/session/workstation.dart';
+import 'package:openmeister40/session/amp_session.dart';
+import 'package:openmeister40/storage/catalog.dart';
+import 'package:openmeister40/ui/amp_editor.dart';
+import 'package:openmeister40/ui/remote.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'support/fake_midi_driver.dart';
+
+/// Synthetic same-port device. Only the driver is replaced. Identity, Live
+/// policy, confirmation, preflight and the final panel read use production code.
+class _Peer extends FakeMidiDriver {
+  final model = SimulatedAmp();
+  List<int> config = [0, 0, 0, 1];
+  bool revokeDuringRead = false;
+
+  _Peer() {
+    onWrite = (message) {
+      if (GmIdentity.isRequest(message)) {
+        identify();
+      } else if (message.first == 0xf0 &&
+          GmSysex.decode(message).command == 0x10) {
+        if (revokeDuringRead) identify();
+        emit(GmSysex.reportConfig(config));
+      } else {
+        emit(model.exchange(message));
+      }
+    };
+  }
+
+  void emit(List<int> bytes) => sources.add((id: 'A', bytes: bytes));
+  void identify() => emit([
+    0xf0,
+    0x7e,
+    0,
+    6,
+    2,
+    0,
+    32,
+    68,
+    16,
+    0,
+    9,
+    0,
+    ...'TEST'.codeUnits,
+    0xf7,
+  ]);
+  List<List<int>> get sent => writes.map((w) => w.bytes).toList();
+
+  @override
+  Future<List<MidiPort>> discover() async => [
+    MidiPort(
+      'A',
+      'Synthetic',
+      canReceive: true,
+      canSend: true,
+      wired: true,
+      connected: opened.contains('A'),
+    ),
+  ];
+}
+
+enum _Result { cancel, globalEq, compact, revoked, replaced, revokedDuringRead }
+
+void main() {
+  testWidgets(
+    'Live Revert and Redo use only edited controls on the verified route',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1024, 748));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final dir = Directory.systemTemp.createTempSync('wired-revert-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final catalog = Catalog(root: dir);
+      await tester.runAsync(catalog.open);
+      final peer = _Peer();
+      final midi = MidiTransport(driver: peer);
+      final studio = Workstation(catalog, midi, root: dir);
+      await tester.pumpWidget(MaterialApp(home: Remote(studio: studio)));
+      try {
+        await midi.refresh();
+        await midi.connect('A', 'A');
+        await tester.pumpAndSettle();
+        expect(studio.hardware, isTrue);
+        studio.enableLive();
+        // A physical knob adjustment before the first editor change must survive.
+        peer.emit(peer.model.exchange([0xb0, 29, 38]));
+        await tester.pumpAndSettle();
+        studio.edit(29, 80);
+        studio.edit(29, 81);
+        peer.emit(peer.model.exchange([0xb0, 21, 12]));
+        await tester.pumpAndSettle();
+        peer.writes.clear();
+        await tester.tap(find.text('REVERT'));
+        await tester.pumpAndSettle();
+        expect(peer.sent, [
+          [0xb0, 29, 38],
+        ]);
+        expect(studio.amp.values[21], 12);
+        await tester.tap(find.text('REDO'));
+        await tester.pumpAndSettle();
+        expect(peer.sent.last, [0xb0, 29, 81]);
+        expect(peer.sent, hasLength(2));
+        final pending = studio.amp.toneRevert!;
+        studio.amp.disableLive();
+        expect(studio.amp.toneRevert, isNull);
+        await expectLater(studio.amp.revertTone(pending), throwsStateError);
+        expect(peer.sent, hasLength(2));
+      } finally {
+        await tester.pumpWidget(const SizedBox());
+        catalog.dispose();
+        await peer.sources.close();
+        await peer.setup.close();
+      }
+    },
+  );
+
+  testWidgets(
+    'Reverb knob enables a bypassed effect once without MIDI feedback',
+    (tester) async {
+      final dir = Directory.systemTemp.createTempSync('wired-reverb-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final catalog = Catalog(root: dir);
+      await tester.runAsync(catalog.open);
+      final peer = _Peer();
+      final midi = MidiTransport(driver: peer);
+      final studio = Workstation(catalog, midi, root: dir);
+      await tester.pumpWidget(MaterialApp(home: Remote(studio: studio)));
+      try {
+        await midi.refresh();
+        await midi.connect('A', 'A');
+        await tester.pumpAndSettle();
+        studio.enableLive();
+        peer.writes.clear();
+        peer.emit(peer.model.exchange([0xb0, 54, 0]));
+        peer.emit(peer.model.exchange([0xb0, 29, 40]));
+        await tester.pumpAndSettle();
+        expect(peer.sent, isEmpty);
+        expect(studio.values[54], 0);
+        final knob = tester.widget<AmpEditor>(find.byType(AmpEditor)).onChange;
+        knob(29, 41);
+        knob(29, 42);
+        await tester.pumpAndSettle();
+        expect(peer.sent, [
+          [0xb0, 29, 41],
+          [0xb0, 54, 127],
+          [0xb0, 29, 42],
+        ]);
+        expect(studio.values[54], 127);
+        peer.writes.clear();
+        await tester.tap(find.text('REVERT'));
+        await tester.pumpAndSettle();
+        expect(peer.sent, [
+          [0xb0, 29, 40],
+          [0xb0, 54, 0],
+        ]);
+        expect(studio.values[54], 0);
+        await tester.tap(find.text('REDO'));
+        await tester.pumpAndSettle();
+        expect(studio.values[54], 127);
+        knob(29, 0);
+        await tester.pumpAndSettle();
+        expect(peer.sent.last, [0xb0, 54, 0]);
+        expect(studio.values[54], 0);
+      } finally {
+        await tester.pumpWidget(const SizedBox());
+        catalog.dispose();
+        await peer.sources.close();
+        await peer.setup.close();
+      }
+    },
+  );
+
+  for (final result in _Result.values) {
+    testWidgets('Wired APP audition confirmation • ${result.name}', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(1024, 748));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final dir = Directory.systemTemp.createTempSync('wired-audition-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final catalog = Catalog(root: dir);
+      await tester.runAsync(catalog.open);
+      final peer = _Peer();
+      final midi = MidiTransport(driver: peer);
+      final studio = Workstation(catalog, midi, root: dir);
+      await tester.pumpWidget(MaterialApp(home: Remote(studio: studio)));
+      try {
+        await midi.refresh();
+        await midi.connect('A', 'A');
+        await tester.pumpAndSettle();
+        expect(midi.verifiedIdentity?.firmware, 'TEST');
+        studio.openLibrary(0);
+        for (final edit in {
+          12: 96,
+          26: 80,
+          29: 34,
+          24: 13,
+          25: 19,
+          30: 124,
+        }.entries) {
+          studio.edit(edit.key, edit.value);
+        }
+        final tone = Map.of(studio.app.values);
+        expect(studio.hardware, isFalse);
+        expect(studio.amp.live, isFalse);
+
+        Future<void> press(String name) async {
+          final control = find.text(name);
+          await tester.ensureVisible(control);
+          await tester.pumpAndSettle();
+          await tester.tap(control);
+          await tester.pumpAndSettle();
+        }
+
+        tester
+            .widget<AmpEditor>(find.byType(AmpEditor))
+            .onAction(EditorAction.settings);
+        await tester.pumpAndSettle();
+        expect(find.text('Audition APP slot 1'), findsNothing);
+        // Load a stale, local EQ setting. A successful audition must disregard it.
+        await press('Read amp settings');
+        expect(studio.amp.config?.globalEq, isFalse);
+        peer.writes.clear();
+        await press('Live edits');
+        await press('Audition APP slot 1');
+        expect(find.text('Audition the APP tone?'), findsOneWidget);
+        expect(find.textContaining('Turn down Master first'), findsOneWidget);
+        expect(peer.sent, isEmpty);
+
+        peer.config = result == _Result.compact ? [0, 0] : [0, 0, 4, 1];
+        peer.revokeDuringRead = result == _Result.revokedDuringRead;
+        if (result == _Result.revoked) {
+          peer.identify(); // A second responder invalidates the original check.
+          expect(midi.verifiedIdentity, isNull);
+        }
+        if (result == _Result.replaced) {
+          final original = midi.verifiedIdentity;
+          await studio.amp.refresh();
+          await tester.pumpAndSettle();
+          expect(midi.verifiedIdentity, isNot(same(original)));
+          expect(midi.verifiedIdentity?.firmware, 'TEST');
+          studio.enableLive();
+          expect(studio.amp.canAudition, isTrue);
+          peer.writes.clear();
+        }
+        await press(result == _Result.cancel ? 'Cancel' : 'Audition');
+        if (result == _Result.globalEq) {
+          // Exact transcript excludes PC, CC30, CC24/25, Store and any retries.
+          const order = [
+            31,
+            57,
+            56,
+            64,
+            21,
+            22,
+            23,
+            12,
+            26,
+            1,
+            4,
+            27,
+            28,
+            29,
+            52,
+            53,
+            54,
+            55,
+            63,
+          ];
+          expect(peer.sent, [
+            GmSysex.requestConfig(),
+            for (final cc in order) [0xb0, cc, cc == 12 ? 116 : tone[cc]!],
+            GmSysex.requestEditBuffer(),
+            GmIdentity.request(),
+          ]);
+          expect(studio.hardware, isTrue);
+          expect(studio.amp.values[29], 34);
+          expect(studio.amp.panelCurrent, isTrue);
+          expect(studio.amp.live, isFalse);
+          expect(midi.verifiedIdentity?.firmware, 'TEST');
+        } else {
+          expect(studio.hardware, isFalse);
+          expect(peer.sent, [
+            if (result == _Result.compact ||
+                result == _Result.revokedDuringRead)
+              GmSysex.requestConfig(),
+          ]);
+          if (result != _Result.cancel) {
+            expect(
+              find.textContaining(
+                result == _Result.compact
+                    ? 'Read full AMP settings'
+                    : 'Review the audition again',
+              ),
+              findsOneWidget,
+            );
+          }
+        }
+      } finally {
+        await tester.pumpWidget(const SizedBox());
+        catalog.dispose();
+        await peer.sources.close();
+        await peer.setup.close();
+      }
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+  }
+}

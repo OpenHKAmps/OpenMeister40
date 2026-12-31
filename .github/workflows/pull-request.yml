@@ -1,0 +1,150 @@
+name: OpenMeister (Deluxe 40) pull request checks
+
+'on': pull_request
+
+# Public source only. Never expose repository credentials to the proposed code.
+permissions: {}
+concurrency:
+  group: openmeister40-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CI: 'true'
+  FLUTTER_SUPPRESS_ANALYTICS: 'true'
+  PYTHONUTF8: '1'
+
+jobs:
+  check:
+    name: ${{ matrix.check }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - check: tests
+            runner: ubuntu-24.04
+          - check: web
+            runner: ubuntu-24.04
+          - check: linux
+            runner: ubuntu-24.04
+          - check: macos
+            runner: macos-26
+          - check: windows
+            runner: windows-2022
+    steps:
+      - name: Fetch the public PR merge commit without credentials
+        run: |
+          set -euo pipefail
+          git init --quiet .
+          git config core.autocrlf false
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout --quiet --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+
+      - name: Install GTK and ALSA build dependencies on the hosted runner
+        if: matrix.check == 'linux'
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang g++ cmake ninja-build pkg-config libgtk-3-dev libasound2-dev
+
+      - name: Verify the pinned Flutter source before running the SDK
+        env:
+          # This release tag must resolve to the exact revision in .metadata.
+          FLUTTER_VERSION: '3.50.4'
+        run: |
+          set -euo pipefail
+          revision=$(sed -n 's/^  revision: "\([0-9a-f]\{40\}\)"$/\1/p' .metadata)
+          [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+          sdk="$RUNNER_TEMP/flutter"
+          git clone --quiet --depth=1 --branch "$FLUTTER_VERSION" \
+            https://github.com/flutter/flutter.git "$sdk"
+          test "$(git -C "$sdk" rev-parse HEAD)" = "$revision"
+          printf '%s\n' "$sdk/bin" >> "$GITHUB_PATH"
+
+      - name: Verify OpenMeister (Deluxe 40) identity and tooling
+        if: matrix.check == 'tests'
+        run: |
+          set -euo pipefail
+          python3 -B tool/check_product.py
+          python3 -B tool/app_version.py
+          python3 -B -m unittest discover -s tool -p 'test_*.py'
+          node --test tool/web_instance.test.cjs
+
+      - name: Resolve locked dependencies
+        run: flutter --no-version-check pub get --enforce-lockfile
+
+      - name: Check formatting and analysis
+        if: matrix.check == 'tests'
+        run: |
+          set -euo pipefail
+          dart format --output=none --set-exit-if-changed lib test tool
+          flutter --no-version-check analyze --no-pub
+
+      - name: Run OpenMeister (Deluxe 40) host tests
+        if: matrix.check == 'tests'
+        run: |
+          set -euo pipefail
+          flutter --no-version-check test --no-pub -j 2
+          flutter --no-version-check test --no-pub -j 2 tool/probe/probe_test.dart tool/probe/slots_test.dart tool/probe/workstation_test.dart
+
+      - name: Run Chrome tests
+        if: matrix.check == 'tests'
+        run: |
+          set -euo pipefail
+          flutter --no-version-check test --no-pub -j 1 --platform chrome test/display_preferences_test.dart test/browser/storage_open.dart test/browser/transfer_journal.dart test/browser/web_midi.dart test/midi_test.dart test/transfer_test.dart test/midi_permit_test.dart
+
+      - name: Build OpenMeister (Deluxe 40) and check its debug output
+        if: matrix.check != 'tests' && matrix.check != 'macos'
+        env:
+          TARGET: ${{ matrix.check }}
+        run: |
+          set -euo pipefail
+          flutter --no-version-check build "$TARGET" --target lib/main.dart --debug --no-pub
+          case "$TARGET" in
+            linux) test -x build/linux/x64/debug/bundle/openmeister40 ;;
+            windows) test -s build/windows/x64/runner/Debug/openmeister40.exe ;;
+            web) test -s build/web/main.dart.js ;;
+            *) exit 1 ;;
+          esac
+
+      - name: Test Linux activation and document forwarding without a display
+        if: matrix.check == 'linux'
+        run: FORWARD_ONLY=1 tool/linux_open_test.sh build/linux/x64/debug/bundle
+
+      - name: Check macOS editor visual fixtures
+        if: matrix.check == 'macos'
+        run: flutter --no-version-check test --no-pub test/editor_visual_test.dart
+
+      - name: Exercise macOS single-instance locking
+        if: matrix.check == 'macos'
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcrun swiftc --version
+          xcrun swiftc -parse-as-library macos/Runner/MacInstance.swift \
+            tool/test_macos_instance.swift -o "$RUNNER_TEMP/check-instance"
+          "$RUNNER_TEMP/check-instance"
+
+      - name: Build and inspect the universal macOS release
+        if: matrix.check == 'macos'
+        run: |
+          set -euo pipefail
+          flutter --no-version-check build macos --target lib/main.dart --release --no-pub
+          python3 -B tool/check_macos.py build/macos/Build/Products/Release/OpenMeister.app
+
+      - name: Exercise ordered macOS document delivery and deferred close
+        if: matrix.check == 'macos'
+        run: |
+          set -euo pipefail
+          sdk="$RUNNER_TEMP/flutter/bin/cache/artifacts/engine/darwin-x64/FlutterMacOS.xcframework/macos-arm64_x86_64"
+          xcrun swiftc -F "$sdk" -Xlinker -rpath -Xlinker "$sdk" \
+            apple/MemoryDocuments.swift tool/check_apple_documents.swift -o "$RUNNER_TEMP/check-documents"
+          "$RUNNER_TEMP/check-documents"
