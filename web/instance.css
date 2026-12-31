@@ -1,3 +1,20 @@
+/* Keep the faceplate, dialogs and library on one fixed desktop surface. */
+body {
+  display: flex;
+  margin: 0;
+  min-height: 100vh;
+  background: #000;
+}
+#editor {
+  flex: none;
+  width: 1024px;
+  height: 810px; /* 62px connection bar and 748px faceplate */
+  margin: 0 auto;
+}
+/* Flutter disables browser gestures on its embedded view by default. */
+#editor flutter-view {
+  touch-action: pan-x pan-y pinch-zoom !important;
+}
 #instance {
   position: fixed;
   z-index: 1;

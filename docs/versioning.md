@@ -50,3 +50,9 @@ Normal development builds and pull requests need no tag. When distribution is au
 - The macOS [distribution check](desktop.md#distribution-remains-separate) and Linux [packaging checks](linux.md#debian-packaging-tests) apply the Git check with `--distribution`. Local checks remain available without it.
 
 The checks read the checkout and build metadata. They cannot establish binary provenance by themselves. They never create a tag, sign a package or publish anything.
+
+### Web publishing
+
+The [web editor](https://openhkamps.github.io/OpenMeister40/) runs from the root of `gh-pages`. Changes to `main` do not update the site automatically. After installing the locked dependencies, build from the checked source with `flutter build web --release --no-pub --base-href /OpenMeister40/ --no-web-resources-cdn`.
+
+Check `build/web` as described above. When authorized, publish its static files and an empty `.nojekyll` to `gh-pages`. Exclude build IDs, source maps and debug symbols. Check the Pages deployment, then reload the live editor and verify the version and [desktop layout](verification.md#web-editor-layout).

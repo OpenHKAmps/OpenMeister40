@@ -14,6 +14,7 @@ OpenMeister40 is the standalone GrandMeister Deluxe 40 editor. The desktop app i
 
 ### Changed
 
+- The web editor keeps its desktop layout when resized. Scroll or zoom in a smaller window. Scrolling over a knob while the page is clipped leaves the setting unchanged.
 - The desktop application ID is now `org.openhkamp.openmeister40`. [Import earlier libraries](docs/desktop.md#bringing-over-an-earlier-library) without changing the original files. Browser database names are unchanged.
 - macOS and Linux keep one running instance and forward incoming documents to it.
 - The license screen includes storage adapter and capture fixture notices.

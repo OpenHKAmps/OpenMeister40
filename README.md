@@ -2,7 +2,9 @@
 
 OpenMeister is a free, open-source editor for the Hughes & Kettner GrandMeister Deluxe 40. Edit tones, organize 128-slot libraries and practice with a simulated amp. No account or official app is required.
 
-**Unreleased desktop beta** · [Run from source](#run-from-source) · [User guides](docs/README.md) · [Contribute](CONTRIBUTING.md) · [Agent instructions](AGENTS.md)
+**[Open the web editor](https://openhkamps.github.io/OpenMeister40/)** · [Run from source](#run-from-source) · [User guides](docs/README.md) · [Contribute](CONTRIBUTING.md) · [Agent instructions](AGENTS.md)
+
+Use desktop Chrome for MIDI. The web editor keeps its desktop layout at every window size. Scroll or use browser zoom to reach the entire panel. Libraries and preferences stay in that browser profile. Export your libraries before clearing site data.
 
 ## Run from source
 

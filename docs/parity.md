@@ -68,6 +68,7 @@ This matrix is the functional specification. Use the [source codes and version l
 | D01 | One running instance per desktop product. Permit the other two products and return document opens to the owner. | Implemented. Concurrent macOS and Linux checks, including secondary starts, normal shutdown and relaunch. [Desktop checks](desktop.md). Old app IDs remain separate. |
 | D02 | Import a user-selected legacy catalog while preserving the old files, protection, raw bank data and current selection. | [Importer](../lib/storage/legacy_import.dart) and [synthetic checks](../test/legacy_import_test.dart). Native picker permissions and real user folders remain unverified. Transfer journals stay in the older profile. |
 | D03 | Preserve accepted files on normal close and shut down the renderer cleanly. | Linux ARM64 and emulated x64 each kept twelve synthetic banks on immediate window close with and without D-Bus. See [Linux checks](linux.md). A killed process or stalled receiver may leave imports incomplete. |
+| D04 | Keep the desktop panel at the top of the web page, centered horizontally when it fits. Allow scrolling and zooming without adjusting a dial. | [Browser checks](verification.md#web-editor-layout) cover alignment, resizing, scroll and zoom. Native apps retain the compact layout. |
 
 ## Implementation evidence
 

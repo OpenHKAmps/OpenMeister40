@@ -66,6 +66,14 @@ The [automated Chrome test](../test/browser/web_midi.dart) uses the real Web MID
 
 ## Standalone desktop checks
 
+### Web editor layout
+
+The [web host test](../tool/test_web_instance.cjs) checks panel dimensions, scrolling, single-tab handoff and retry in Chrome with a simulated engine. Run it [with `--built`](../CONTRIBUTING.md#pull-request-checks) to resize the compiled editor 72 times and check wheel input at different window sizes and zoom levels. The [wheel test](../test/browser/desktop_scroll.dart) covers horizontal and vertical overflow separately.
+
+For a manual check, open a release build in desktop Chrome with the amp offline. Resize from 1366 × 1200 to 1366 × 850. The panel should stay centered horizontally and flush with the top edge. At 1024 × 810 it should fit exactly with no scrollbars. At 690 × 512, scroll over Reverb, reach the bottom right, then zoom out and restore browser zoom. Reverb should keep its value. With the entire panel visible, an unmodified wheel event over Reverb should adjust it again.
+
+In six local Chrome resize runs per build, the original web editor at `60646eb` had 42 animation frame gaps over 30 ms. The fixed host had one. Each run used 72 viewport changes between 1366 × 850 and 566 × 475 and back, with three runs each at device pixel ratios 1 and 2. This measures browser frame timing on one Mac. It does not measure MIDI latency or performance on physical phones.
+
 ### Version display
 
 Local macOS and web debug builds contained `1.0.0-beta.1`. Both reported numeric version `1.0.0` and build `1`. Flutter analysis, all 690 macOS host tests and 16 simulated probe tests passed. The [version tests](../tool/test_app_version.py) check that changing the beta number alone updates the native fields and that stale generated values fail validation.

@@ -9,6 +9,46 @@ const web = path.join(__dirname, '..', 'web');
 const source = fs.readFileSync(path.join(web, 'instance.js'), 'utf8');
 const product = 'org.openhkamp.openmeister40';
 
+test('the web editor uses the desktop host and preserves browser gestures', () => {
+  const html = fs.readFileSync(path.join(web, 'index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(web, 'instance.css'), 'utf8');
+  const bootstrap = fs.readFileSync(path.join(web, 'flutter_bootstrap.js'), 'utf8');
+  assert.match(html, /<div id="editor" hidden>/);
+  assert.doesNotMatch(html, /user-scalable=no|maximum-scale=/);
+  const panel = css.match(/#editor\s*\{([^}]+)\}/)[1];
+  assert.match(panel, /width:\s*1024px/);
+  assert.match(panel, /height:\s*810px/);
+  assert.match(panel, /margin:\s*0 auto;/);
+  assert.match(css, /touch-action:[^;]*pinch-zoom/);
+
+  let wheel;
+  let host;
+  const editor = {
+    hidden: true,
+    addEventListener(type, listener, options) {
+      assert.equal(type, 'wheel');
+      assert.equal(options.capture, true);
+      assert.equal(options.passive, true);
+      wheel = listener;
+    },
+  };
+  // Flutter substitutes these two tokens at build time.
+  vm.runInNewContext(bootstrap.replace('{{flutter_js}}', '').replace('{{flutter_build_config}}', ''), {
+    document: { getElementById: id => id === 'editor' ? editor : null },
+    _flutter: { loader: { load: ({ config }) => { host = config.hostElement; } } },
+  });
+  assert.equal(host, editor);
+  assert.equal(editor.hidden, false);
+  for (const gesture of [
+    { ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { deltaX: 8 },
+  ]) {
+    let stopped = false;
+    wheel({ ...gesture, deltaY: 32, stopPropagation: () => { stopped = true; } });
+    assert.equal(stopped, true);
+  }
+  wheel({ deltaY: 32, stopPropagation: () => assert.fail('Ordinary scroll must reach Flutter') });
+});
+
 function launch({ occupied = false } = {}) {
   const window = new EventTarget();
   const button = new EventTarget();

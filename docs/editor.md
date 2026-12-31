@@ -1,10 +1,15 @@
 # Faceplate and controls
 
-The desktop layout follows the [iPad App Store listing](https://apps.apple.com/us/app/id1151127192) screenshots S1–S4 described in [research](research.md). The reference at 1024 × 768 includes a 20-point system status bar. The editor uses the remaining 1024 × 748 grid and lets the host draw its own system UI. A fitted view scales the grid uniformly. Below 740 points wide or 510 points high, a scrollable panel groups the same controls into shorter rows. Safe areas remain outside the faceplate.
+The desktop layout follows the [iPad App Store listing](https://apps.apple.com/us/app/id1151127192) screenshots S1–S4 described in [research](research.md). The reference at 1024 × 768 includes a 20-point system status bar. The editor uses the remaining 1024 × 748 grid.
+
+The [web editor](https://openhkamps.github.io/OpenMeister40/) adds a 62-pixel connection bar. Its 1024 × 810 panel sits flush with the top of the page, centered horizontally. Scroll or zoom to reach the entire panel. Press Ctrl+0 or Command+0 to reset browser zoom.
+
+Native apps scale the panel uniformly. Below 740 points wide or 510 points high, a scrollable layout groups the controls into shorter rows.
 
 ## Operation
 
-- Drag a knob up or right to increase its value. On the fitted faceplate, the mouse wheel adjusts the knob under the pointer. On the compact faceplate it scrolls the panel. Tab to a control and use arrows to adjust it. Enter or Space activates a switch. Shift + Enter performs a three-second hold where supported.
+- Drag a knob up or right to increase its value. The mouse wheel adjusts the knob under the pointer when the whole panel fits. On a scrollable web page or compact native layout, the wheel scrolls instead.
+- Tab to a control and use arrows to adjust it. Enter or Space activates a switch. Shift + Enter performs a three-second hold where supported.
 - Tap either text window to open the preset list. Browse with Up, Down, Home, End, Page Up or Page Down. Press Enter or Space to select, or Escape to close the list. In a writable APP library, hold the name or author display for three seconds to edit that local text.
 - Show Values displays percentages on continuous controls and milliseconds on delay time. The full-resolution time supplied by the host takes precedence over an approximate CC projection. BPM is rounded to the nearest integer. Direct tempo entry and paired taps map to available CC steps, so the displayed tempo can change after rounding.
 - Hover over, focus or hold **Revert** to preview the affected controls. Tap once to undo the current group of tone edits. **Redo** reverses that action until a new edit. Exit Compare and cancel Store first. With Live enabled, Revert and Redo can immediately change the sound and volume. Neither writes a preset.
