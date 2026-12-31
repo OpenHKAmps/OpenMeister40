@@ -19,7 +19,7 @@ Follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html). For thi
 
 ## Changing the version
 
-1. For the next beta, change only `openmeister_prerelease: beta.1` to `openmeister_prerelease: beta.2` in [pubspec.yaml](../pubspec.yaml).
+1. For the next beta, increment only the number in `openmeister_prerelease: beta.N` in [pubspec.yaml](../pubspec.yaml).
 2. Run `python3 -B tool/app_version.py --write` from the repository root. It copies the beta number into Flutter’s numeric suffix and updates the [Dart label](../lib/app_version.dart) and [Windows resource defaults](../windows/runner/Runner.rc). Commit these files together. Run `python3 -B tool/app_version.py` to check them. CI runs the same check.
 3. Update the target version, user-visible changes and affected platforms under [Unreleased](../CHANGELOG.md#unreleased). Leave historical test results intact. Run the [local checks](../CONTRIBUTING.md#local-checks). Changing the source version does not create a tag or publish a release.
 
@@ -50,3 +50,9 @@ Normal development builds and pull requests need no tag. When distribution is au
 - The macOS [distribution check](desktop.md#distribution-remains-separate) and Linux [packaging checks](linux.md#debian-packaging-tests) apply the Git check with `--distribution`. Local checks remain available without it.
 
 The checks read the checkout and build metadata. They cannot establish binary provenance by themselves. They never create a tag, sign a package or publish anything.
+
+### Web publishing
+
+The [web editor](https://openhkamps.github.io/OpenMeister40/) runs from the root of `gh-pages`. Changes to `main` do not update the site automatically. After installing the locked dependencies, build from the checked source with `flutter build web --release --no-pub --base-href /OpenMeister40/ --no-web-resources-cdn`.
+
+Check `build/web` as described above. When authorized, publish its static files and an empty `.nojekyll` to `gh-pages`. Exclude build IDs, source maps and debug symbols. Check the Pages deployment, then reload the live editor and verify the version and [desktop layout](verification.md#web-editor-layout).

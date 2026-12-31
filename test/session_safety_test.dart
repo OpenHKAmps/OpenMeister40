@@ -263,9 +263,13 @@ void main() {
         expect(permit.active, isFalse);
         driver.names['A'] = 'Different';
         await change();
+        await studio.retryConnection();
         expect(midi.connected, isFalse);
         driver.names['A'] = 'Interface';
         await change();
+        expect(midi.connected, isFalse);
+        await studio.retryConnection();
+        await Future<void>.delayed(Duration.zero);
         expect(midi.connected, isTrue);
         expect(session.routeGeneration, greaterThan(generation));
         expect(session.panelCurrent, isTrue);

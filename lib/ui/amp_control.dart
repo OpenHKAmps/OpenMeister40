@@ -2,6 +2,9 @@ import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import 'browser_shell_stub.dart'
+    if (dart.library.js_interop) 'browser_shell_web.dart';
+
 /// Focus and input behavior shared by the faceplate controls. Values are
 /// updated relative to the drag origin, avoiding rounding loss for slow swipes.
 class AmpControl extends StatefulWidget {
@@ -58,8 +61,8 @@ class _AmpControlState extends State<AmpControl> {
     final drag = widget.onDrag;
     final hold = widget.onHold;
     final tap = widget.onTap;
-    // On compact layouts a wheel gesture anywhere on the faceplate should
-    // scroll the page. It must never also change a live parameter.
+    // The native compact layout scrolls inside Flutter. An embedded desktop
+    // panel can also scroll in its browser even without a Flutter Scrollable.
     final scrollable = Scrollable.maybeOf(context, axis: Axis.vertical);
     return Semantics(
       label: widget.label,
@@ -108,7 +111,8 @@ class _AmpControlState extends State<AmpControl> {
                 ? null
                 : (event) {
                     if (event is PointerScrollEvent &&
-                        event.scrollDelta.dy != 0) {
+                        event.scrollDelta.dy != 0 &&
+                        !browserPageCanScroll) {
                       GestureBinding.instance.pointerSignalResolver.register(
                         event,
                         (_) {

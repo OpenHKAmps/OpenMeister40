@@ -12,11 +12,12 @@ import 'live_controllers.dart';
 import 'wmi.dart';
 import 'wmi_web.dart' if (dart.library.io) 'wmi_io.dart' as network;
 
-export 'driver.dart' show MidiPort;
+export 'driver.dart' show MidiAccessIssue, MidiPort;
 export 'wmi.dart' show WmiDevice, WmiScan;
 
 part 'guarded_write.dart';
 part 'live_permit.dart';
+part 'retry.dart';
 part 'wired_check.dart';
 
 /// Logical messages on this route. Driver handoff is counted as sent even
@@ -121,6 +122,14 @@ class MidiTransport extends ChangeNotifier {
   String? _error;
   String? get error => _error;
 
+  /// Initial browser support is known without opening a port. Permission is
+  /// requested only during discovery and an explicit retry can clear a denial.
+  MidiAccessIssue? _accessIssue;
+  MidiAccessIssue? get accessIssue =>
+      _driver is PluginDriver && !_driver.supported
+      ? MidiAccessIssue.unsupported
+      : _accessIssue;
+
   MidiPort? _source;
   MidiPort? _destination;
   String? get inputId => _source?.id;
@@ -139,7 +148,12 @@ class MidiTransport extends ChangeNotifier {
   int _topologyRevision = 0;
   int _portsRevision = -1;
   bool get _portsCurrent => _portsRevision == _topologyRevision;
-  Timer? _retry;
+  final _retry = _RetrySchedule();
+
+  /// Null outside recovery. Listen here for countdown ticks, separately
+  /// from connection, identity and other transport changes.
+  ValueListenable<RetryProgress?> get retryProgress => _retry;
+
   Timer? _heartbeat;
   Timer? _debounce;
   int _generation = 0;
@@ -162,6 +176,9 @@ class MidiTransport extends ChangeNotifier {
   // Address consistency only. An edit-buffer hint never proves recall.
   int? _panelAddress;
   String? _identityIssue;
+  static const _setupChanged = 'MIDI setup changed';
+  static const _panelFailed = 'Panel check failed';
+  static const _silent = 'Amp not responding';
   int? _programReadTarget;
 
   /// Latest external announcement on a previously identified wired route.
@@ -256,10 +273,51 @@ class MidiTransport extends ChangeNotifier {
 
   /// Call if a session abandons its panel read before the transport deadline.
   /// Late driver completions cannot complete another route's check.
-  void forgetPanel([String reason = 'Panel check failed']) {
+  void forgetPanel([String reason = _panelFailed]) {
     if (_rehearsal || _gm36) return;
+    // The session's timeout may follow a more specific failure, such as a
+    // malformed reply. Never turn that into a retryable silent connection.
+    if (reason == _panelFailed &&
+        _check == null &&
+        _identityIssue != null &&
+        _identityIssue != _setupChanged) {
+      return;
+    }
+    if (reason != _panelFailed && reason != _silent) {
+      _retry.reset();
+    }
     _clearEvidence(reason);
     _notify();
+  }
+
+  /// A setup event can invalidate an in-flight retry, including after the
+  /// panel has replied. Wait for discovery to revalidate the same interface
+  /// and count the interrupted attempt instead of issuing an extra probe.
+  bool shouldRetryPanel({required bool timedOut}) =>
+      canCheckIdentity &&
+      ((_identityIssue == _panelFailed && timedOut) ||
+          (_identityIssue == _setupChanged && _retry.value?.running == true));
+
+  /// An unanswered settings poll invalidates Live before recovery begins.
+  void markUnresponsive() => forgetPanel(_silent);
+
+  /// Share the route's retry budget with read-only amp recovery. A failed
+  /// read just after reopening a port is still part of the same outage.
+  void schedulePanelRetry({
+    required bool Function() ready,
+    required Future<void> Function() readPanel,
+  }) {
+    if (!canCheckIdentity || _identity != null || _check != null) return;
+    _retry.schedule(isPanel: true, ready: ready, retry: readPanel);
+  }
+
+  /// Explicitly retry the selected port once. Discovery and hotplug events
+  /// cannot bypass the countdown or restart an exhausted cycle.
+  Future<void> reconnect() async {
+    final progress = _retry.value;
+    if (_disposed || _connected || progress == null || progress.running) return;
+    _retry.reset();
+    await _reopen();
   }
 
   void _clearEvidence([String? reason]) {
@@ -484,7 +542,10 @@ class MidiTransport extends ChangeNotifier {
       final reply = GmIdentity.tryDecode(bytes);
       if (reply == null || _check == null) {
         // A second responder on a shared port makes identification ambiguous.
-        if (_check != null || _identity != null || _programReadTarget != null) {
+        if (_check != null ||
+            _identity != null ||
+            _programReadTarget != null ||
+            _retry.value?.isPanel == true) {
           forgetPanel(
             reply == null ? 'Unexpected model reply' : 'Extra identity reply',
           );
@@ -588,6 +649,7 @@ class MidiTransport extends ChangeNotifier {
     final recheck =
         _canCheckProgram &&
         (verifiedIdentity != null || _programReadTarget != null);
+    _retry.reset();
     _clearEvidence('MIDI program changed');
     if (recheck && slot <= 127) _programReadTarget = slot;
     _notify();
@@ -618,25 +680,26 @@ class MidiTransport extends ChangeNotifier {
   Stream<WmiDevice> scanWmi(WmiScan mode) => _scanWireless(mode);
   Future<List<WmiDevice>> discoverWmi() => scanWmi(WmiScan.quick).toList();
 
-  Future<bool> _scan() async {
-    final generation = _generation;
-    final revision = _topologyRevision;
+  void _watchTopology() {
     _topology ??= _driver.changes.listen(
       (_) {
         if (_disposed) return;
         _topologyRevision++;
         if (_host != null) return;
+        // A reappearing device is revalidated on the next counted attempt.
+        // A port notification alone must never restart a stopped cycle.
+        if (!_connected && _source != null) return;
         if (_connected) {
           // Do not grant a write during the hotplug debounce interval.
           // A failed recheck has no identity, so another notification
           // cannot recursively trigger more reads.
-          if ((_firstPanel && _check != null) ||
+          if ((_firstPanel && _check != null && _retry.value == null) ||
               (_identity != null && _permit == null && !storeArmed)) {
             _retryPanelRead = true;
             _firstPanel = false;
           }
           _routeUnchecked = true;
-          _clearEvidence('MIDI setup changed');
+          _clearEvidence(_setupChanged);
           _notify();
         }
         _debounce?.cancel();
@@ -648,11 +711,23 @@ class MidiTransport extends ChangeNotifier {
         if (_host == null) _lost(error);
       },
     );
+  }
+
+  Future<bool> _scan() async {
+    final generation = _generation;
+    final revision = _topologyRevision;
+    // Plugin 1.4 starts unawaited discovery when its web setup stream is
+    // read. Initialize it once via the awaited call first, so denial cannot
+    // create two more permission prompts and unhandled promise rejections.
+    final webPlugin = kIsWeb && _driver is PluginDriver;
+    if (!webPlugin) _watchTopology();
     final discovered = await _driver.discover();
     if (generation != _generation || revision != _topologyRevision) {
       _portsRevision = -1;
       return false;
     }
+    if (webPlugin) _watchTopology();
+    _accessIssue = null;
     _ports = List.unmodifiable(discovered);
     _portsRevision = revision;
     return true;
@@ -660,25 +735,33 @@ class MidiTransport extends ChangeNotifier {
 
   MidiPort? _find(String id) => _ports.where((p) => p.id == id).firstOrNull;
 
+  /// Refresh discovery or validate an open port. Use [reconnect] to reopen
+  /// a previously selected route after a failure.
   Future<void> refresh() => _run(() async {
     if (_host != null) return;
+    if (!_connected && _source != null) return;
     final generation = _generation;
     if (!await _scan() || generation != _generation || !_portsCurrent) return;
     if (_debounce?.isActive != true) _routeUnchecked = false;
-    if (_source != null) {
-      if (_connected &&
-          (!_opened.every((id) => _find(id)?.connected == true) ||
-              !_selectionAvailable)) {
-        _lost('MIDI connection lost');
-        return;
-      }
-      if (!_connected) {
-        await _openNative();
-        return;
-      }
+    if (_source != null &&
+        (!_opened.every((id) => _find(id)?.connected == true) ||
+            !_selectionAvailable)) {
+      _lost('MIDI connection lost');
+      return;
     }
     _error = null;
     _notify();
+  });
+
+  Future<void> _reopen() => _run(() async {
+    if (_connected) return;
+    if (_host != null) return _openWmi();
+    if (_source == null) return;
+    final generation = _generation;
+    final current = await _scan();
+    if (generation != _generation) return;
+    if (!current) throw StateError('MIDI ports changed during discovery');
+    await _openNative();
   });
 
   Future<void> connect(String inputId, String outputId) {
@@ -827,10 +910,12 @@ class MidiTransport extends ChangeNotifier {
         if (generation == _generation) _lost('MIDI stream closed');
       },
     );
-    _retry?.cancel();
     _error = null;
     _connected = true;
     _notify();
+    // A workstation starts its panel handshake synchronously on open.
+    // Only a verified reply completes recovery on that kind of route.
+    if (_connected && !checkingIdentity) _retry.reset();
   }
 
   /// Fail closed. Neither a plugin nor the TCP socket receives arbitrary data.
@@ -858,6 +943,9 @@ class MidiTransport extends ChangeNotifier {
           'Overlapping panel verification. Read the panel again.',
         );
       }
+      // A manual read supersedes a waiting or stopped countdown. A probe
+      // dispatched by the clock must keep its attempt until it is answered.
+      if (_retry.value?.running == false) _retry.reset();
       _retryPanelRead = false;
       if (_identity != null) _firstPanel = false;
       _clearEvidence();
@@ -956,11 +1044,21 @@ class MidiTransport extends ChangeNotifier {
   void _lost(Object reason) {
     if (_disposed) return;
     _release();
+    if (reason is MidiAccessIssue) {
+      // Wait for an explicit retry. A stale device, hotplug event or
+      // reconnection timer must never request permission in the background.
+      _accessIssue = reason;
+      _retry.reset();
+      _ports = const [];
+      _portsRevision = -1;
+      _source = null;
+      _destination = null;
+      unawaited(_topology?.cancel());
+      _topology = null;
+    }
     _error = '$reason';
     if (_host != null || _source != null) {
-      _retry = Timer(const Duration(seconds: 3), () {
-        unawaited(_host == null ? refresh() : _run(_openWmi));
-      });
+      _retry.schedule(isPanel: false, retry: _reopen);
     }
     _notify();
   }
@@ -979,7 +1077,6 @@ class MidiTransport extends ChangeNotifier {
     _lastSpeakerStatus = null;
     _routeUnchecked = false;
     _writing = 0;
-    _retry?.cancel();
     _debounce?.cancel();
     _heartbeat?.cancel();
     unawaited(_wire?.cancel());
@@ -993,6 +1090,7 @@ class MidiTransport extends ChangeNotifier {
   }
 
   void _reset() {
+    _retry.reset();
     _release();
     _source = null;
     _destination = null;
@@ -1013,6 +1111,7 @@ class MidiTransport extends ChangeNotifier {
     unawaited(_topology?.cancel());
     unawaited(_messages.close());
     _counts.dispose();
+    _retry.dispose();
     super.dispose();
   }
 }

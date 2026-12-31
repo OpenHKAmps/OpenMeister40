@@ -188,6 +188,9 @@ void main() {
       driver.names['A'] = 'Interface';
       driver.setup.add(null);
       await tester.pump(const Duration(milliseconds: 300));
+      expect(midi.connected, isFalse);
+      expect(midi.retryProgress.value?.attempt, 1);
+      await tester.pump(const Duration(seconds: 5));
       expect(midi.connected, isTrue);
       expect(amp.live, isFalse);
       panel(27);

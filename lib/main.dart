@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 
 import 'licenses.dart';
@@ -5,6 +6,8 @@ import 'midi/transport.dart';
 import 'session/workstation.dart';
 import 'storage/catalog.dart';
 import 'storage/display_preferences.dart';
+import 'ui/browser_shell_stub.dart'
+    if (dart.library.js_interop) 'ui/browser_shell_web.dart';
 import 'ui/remote.dart';
 
 void main() {
@@ -21,10 +24,31 @@ class OpenMeister extends StatefulWidget {
 
 class _OpenMeisterState extends State<OpenMeister> {
   final _preferences = DisplayPreferences();
+  late Future<Workstation> _ready;
+
+  @override
+  void initState() {
+    super.initState();
+    // The web shell stays visible until the real library has opened. A
+    // separate availability probe would miss private-mode and quota errors.
+    if (kIsWeb) {
+      final binding = WidgetsBinding.instance;
+      binding.deferFirstFrame();
+      _ready = _open().whenComplete(binding.allowFirstFrame);
+    } else {
+      _ready = _open();
+    }
+  }
 
   Future<Workstation> _open() async {
     final catalog = Catalog();
-    await catalog.open();
+    try {
+      await catalog.open();
+    } catch (_) {
+      catalog.dispose();
+      reportLibraryFailure();
+      rethrow;
+    }
     try {
       await _preferences.open();
     } catch (_) {
@@ -34,8 +58,6 @@ class _OpenMeisterState extends State<OpenMeister> {
     }
     return Workstation(catalog, MidiTransport());
   }
-
-  late Future<Workstation> _ready = _open();
 
   @override
   Widget build(BuildContext context) => MaterialApp(
@@ -56,7 +78,11 @@ class _OpenMeisterState extends State<OpenMeister> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  SelectableText('Cannot open memories.\n${state.error}'),
+                  SelectableText(
+                    kIsWeb
+                        ? 'Couldn’t load the editor. Please try again.'
+                        : 'Cannot open memories.\n${state.error}',
+                  ),
                   TextButton(
                     onPressed: () => setState(() => _ready = _open()),
                     child: const Text('Retry'),

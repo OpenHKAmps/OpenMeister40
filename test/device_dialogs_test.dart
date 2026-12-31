@@ -57,6 +57,62 @@ class _WiredFixture extends FakeMidiDriver {
 }
 
 void main() {
+  testWidgets('The bar and MIDI settings count down the same three retries', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1024, 748));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final root = Directory.systemTemp.createTempSync('om40-retry-');
+    addTearDown(() => root.deleteSync(recursive: true));
+    final catalog = Catalog(root: root);
+    await tester.runAsync(catalog.open);
+    final driver = _WiredFixture();
+    final midi = MidiTransport(driver: driver);
+    final studio = Workstation(catalog, midi, root: root);
+    await tester.pumpWidget(MaterialApp(home: Remote(studio: studio)));
+    await tester.tap(find.text('Connect amp'));
+    await tester.pump();
+    await tester.pump(studio.amp.timeout);
+    await tester.pump();
+    expect(find.text('Retry 1/3 in 5s'), findsOneWidget);
+    await tester.tap(find.text('MIDI settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('Disconnect'), findsOneWidget);
+    for (var attempt = 1; attempt <= 3; attempt++) {
+      for (var seconds = 5; seconds >= 1; seconds--) {
+        expect(find.text('Retry $attempt/3 in ${seconds}s'), findsNWidgets(2));
+        expect(find.text('Retry'), findsNothing);
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(find.text('Retry $attempt/3…'), findsNWidgets(2));
+      await tester.pump(const Duration(seconds: 2));
+    }
+    expect(find.text('Connection lost'), findsNWidgets(2));
+    expect(find.text('Retry'), findsNWidgets(2));
+    expect(driver.writes, hasLength(4));
+    final model = SimulatedAmp();
+    driver.onWrite = (message) => driver.sources.add((
+      id: 'A',
+      bytes: GmIdentity.isRequest(message)
+          ? _WiredFixture.identity
+          : model.exchange(message),
+    ));
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('Retry'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Deluxe 40 connected'), findsNWidgets(2));
+    expect(find.text('Retry'), findsNothing);
+    expect(studio.amp.live, isFalse);
+    await tester.pumpWidget(const SizedBox());
+    await driver.sources.close();
+    await driver.setup.close();
+    catalog.dispose();
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
   for (final stale in [true, false]) {
     testWidgets(
       stale

@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../midi/transport.dart';
 import '../session/amp_session.dart';
+import 'connection_retry.dart';
+import 'midi_access.dart';
 import 'wordmark.dart';
 
 /// Cross-platform connection status. An open port alone is never a verified amplifier.
@@ -28,11 +30,20 @@ class ConnectionBar extends StatelessWidget implements PreferredSizeWidget {
   Size get preferredSize => const Size.fromHeight(160);
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: midi.retryProgress,
+    builder: (context, progress, _) => _bar(context, progress),
+  );
+
+  Widget _bar(BuildContext context, RetryProgress? progress) {
     final identity = midi.verifiedIdentity;
     final firmware = identity?.firmware ?? 'unknown';
     final offline =
         !amp.connected && midi.inputId == null && midi.wmiHost == null;
+    final access = finding || amp.connected ? null : midi.accessIssue;
+    final recovery = finding || amp.simulated || access != null
+        ? null
+        : progress;
     final failed =
         amp.connected &&
         !amp.simulated &&
@@ -40,14 +51,16 @@ class ConnectionBar extends StatelessWidget implements PreferredSizeWidget {
         !amp.reading &&
         amp.error != null;
     final retry =
-        failed ||
-        (amp.connected &&
-            !amp.simulated &&
-            midi.canCheckIdentity &&
-            identity == null &&
-            !midi.checkingIdentity &&
-            !amp.busy);
+        recovery?.exhausted ??
+        (failed ||
+            (amp.connected &&
+                !amp.simulated &&
+                midi.canCheckIdentity &&
+                identity == null &&
+                !midi.checkingIdentity &&
+                !amp.busy));
     const warning = Color(0xffffbf65);
+    const disconnected = Color(0xffff8888);
     const neutral = Color(0xffb9c9de);
     final (status, detail, color) = switch (true) {
       _ when finding => (
@@ -56,19 +69,20 @@ class ConnectionBar extends StatelessWidget implements PreferredSizeWidget {
         neutral,
       ),
       _ when amp.simulated => ('Simulator', 'No physical MIDI output', neutral),
+      _ when access != null => (access.message, access.detail, warning),
+      _ when recovery != null => (
+        recovery.retryStatus,
+        recovery.retryDetail,
+        recovery.exhausted ? disconnected : warning,
+      ),
       _ when offline => (
         'Amp offline',
         'Edit presets offline or connect via MIDI',
-        const Color(0xffff8888),
+        disconnected,
       ),
       _ when !amp.connected => (
         'Reconnecting…',
         'Waiting for MIDI interface',
-        warning,
-      ),
-      _ when amp.awaitingRecovery && midi.canCheckIdentity => (
-        'No amp reply',
-        'Checking again automatically',
         warning,
       ),
       _ when failed => (
@@ -107,6 +121,18 @@ class ConnectionBar extends StatelessWidget implements PreferredSizeWidget {
       ),
     };
 
+    // Permission retries run discovery. Recovering an existing route uses
+    // the explicit retry callback only after automatic attempts have ended.
+    final (label, onPressed) = switch (access) {
+      MidiAccessIssue.unsupported => (
+        'Learn more',
+        () => MidiAccessIssue.unsupported.showHelp(context),
+      ),
+      MidiAccessIssue.denied ||
+      MidiAccessIssue.unavailable => ('Retry', onConnect),
+      null when retry => ('Retry', onRetry),
+      null => (offline ? 'Connect amp' : 'MIDI settings', onConnect),
+    };
     return Material(
       color: const Color(0xff101b2b),
       child: SafeArea(
@@ -157,6 +183,21 @@ class ConnectionBar extends StatelessWidget implements PreferredSizeWidget {
               final actions = Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
+                  if (access == MidiAccessIssue.denied)
+                    if (showBrand &&
+                        MediaQuery.textScalerOf(context).scale(14) <= 20)
+                      TextButton(
+                        onPressed: () =>
+                            MidiAccessIssue.denied.showHelp(context),
+                        child: const Text('How to allow'),
+                      )
+                    else
+                      IconButton(
+                        tooltip: 'How to allow',
+                        onPressed: () =>
+                            MidiAccessIssue.denied.showHelp(context),
+                        icon: const Icon(Icons.help_outline),
+                      ),
                   if (retry)
                     IconButton(
                       tooltip: 'MIDI settings',
@@ -180,20 +221,10 @@ class ConnectionBar extends StatelessWidget implements PreferredSizeWidget {
                           fontWeight: FontWeight.bold,
                         ),
                       ),
-                      onPressed: finding
-                          ? null
-                          : retry
-                          ? onRetry
-                          : onConnect,
+                      onPressed: finding ? null : onPressed,
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
-                        child: Text(
-                          retry
-                              ? 'Retry'
-                              : offline
-                              ? 'Connect amp'
-                              : 'MIDI settings',
-                        ),
+                        child: Text(label),
                       ),
                     ),
                   ),

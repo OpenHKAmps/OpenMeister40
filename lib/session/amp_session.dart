@@ -82,7 +82,8 @@ class AmpSession extends ChangeNotifier {
 
   _Read? _timedOut;
   bool _unreachable = false;
-  bool get awaitingRecovery => _unreachable || _timedOut == _Read.editBuffer;
+  bool get panelTimedOut => _timedOut == _Read.editBuffer;
+  bool get awaitingRecovery => _unreachable || panelTimedOut;
   bool get settingsTimedOut => _timedOut == _Read.config;
 
   bool _localDraft = false;

@@ -21,6 +21,7 @@ import 'pedal_panel.dart';
 import 'guide.dart';
 import 'library_view.dart';
 import 'memories.dart';
+import 'midi_access.dart';
 import 'settings_popover.dart';
 import 'setting_help.dart';
 import 'wordmark.dart';
@@ -81,6 +82,10 @@ class _RemoteState extends State<Remote> {
 
   String get _ampControlStatus {
     final midi = studio.midi;
+    final issue = midi.accessIssue;
+    if (!studio.amp.connected && issue != null) {
+      return '${issue.message}. ${issue.detail}';
+    }
     if (!midi.connected) return 'Disconnected. Select Connect amp.';
     if (!midi.canCheckIdentity) {
       return 'Monitor only on this route. Select the same wired MIDI interface for input and output.';
@@ -190,6 +195,7 @@ class _RemoteState extends State<Remote> {
   /// of devices or silently replace an existing or reconnecting route.
   Future<void> _connectAmp() async {
     final midi = studio.midi;
+    if (_findingAmp) return;
     if (studio.amp.connected || midi.inputId != null || midi.wmiHost != null) {
       await _connection();
       return;
@@ -199,6 +205,7 @@ class _RemoteState extends State<Remote> {
     try {
       await midi.refresh();
       if (!mounted ||
+          midi.accessIssue != null ||
           ModalRoute.of(context)?.isCurrent != true ||
           revision != midi.routeRevision ||
           studio.amp.connected) {
@@ -236,6 +243,7 @@ class _RemoteState extends State<Remote> {
             width: 430,
             child: ConnectionPanel(
               transport: studio.midi,
+              onRetry: studio.retryConnection,
               simulated: studio.amp.simulated,
               onSimulate: () => change(true),
               onDisconnect: () => change(false),
@@ -1043,7 +1051,7 @@ class _RemoteState extends State<Remote> {
           onConnect: locked ? null : () => _guard(_connectAmp),
           onRetry: locked || amp.busy || amp.storeArmed || studio.storing
               ? null
-              : () => _guard(amp.recoverPanel),
+              : () => _guard(studio.retryConnection),
         ),
         body: SafeArea(
           child: ExcludeFocus(

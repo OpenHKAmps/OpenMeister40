@@ -184,15 +184,92 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       expect(transport.connected, isFalse);
       driver.names['C'] = 'Other device';
-      await tester.pump(const Duration(seconds: 4));
+      await tester.pump(const Duration(seconds: 5));
       expect(driver.opened, isEmpty);
+      expect(transport.retryProgress.value?.attempt, 2);
       driver.names['C'] = 'Return';
-      await tester.pump(const Duration(seconds: 4));
+      await tester.pump(const Duration(seconds: 5));
       expect(transport.connected, isTrue);
+      expect(transport.retryProgress.value, isNull);
       expect(driver.writes, isEmpty);
       await transport.disconnect();
     },
   );
+
+  testWidgets('USB stops after three retries, including across hotplug', (
+    tester,
+  ) async {
+    await transport.refresh();
+    driver.broken = 'A';
+    await transport.connect('A', 'A');
+    final progress = transport.retryProgress;
+    var changes = 0;
+    transport.addListener(() => changes++);
+    for (var attempt = 1; attempt <= 3; attempt++) {
+      for (var seconds = 5; seconds > 0; seconds--) {
+        expect(progress.value?.attempt, attempt);
+        expect(progress.value?.secondsRemaining, seconds);
+        expect(progress.value?.isPanel, isFalse);
+        expect(driver.closes, hasLength(attempt));
+        expect(changes, attempt - 1);
+        driver.setup.add(null);
+        await tester.pump(const Duration(seconds: 1));
+      }
+    }
+    expect(progress.value?.exhausted, isTrue);
+    expect(driver.closes, hasLength(4));
+    driver.broken = null;
+    driver.setup.add(null);
+    await transport.refresh();
+    await tester.pump(const Duration(minutes: 1));
+    expect(driver.opened, isEmpty);
+    await transport.reconnect();
+    expect(transport.connected, isTrue);
+    expect(progress.value, isNull);
+    driver.opened.clear();
+    await transport.refresh();
+    expect(progress.value?.attempt, 1);
+    await transport.disconnect();
+    await tester.pump(const Duration(seconds: 10));
+    expect(progress.value, isNull);
+    expect(driver.opened, isEmpty);
+    expect(driver.writes, isEmpty);
+  });
+
+  testWidgets('losing permission cancels the selected route and its retries', (
+    tester,
+  ) async {
+    await transport.refresh();
+    await transport.connect('A', 'A');
+    driver.sources.addError(MidiAccessIssue.denied);
+    expect(transport.accessIssue, MidiAccessIssue.denied);
+    expect(transport.retryProgress.value, isNull);
+    expect(transport.inputId, isNull);
+    driver.setup.add(null);
+    await tester.pump(const Duration(minutes: 1));
+    expect(transport.ports, isEmpty);
+    expect(driver.opened, isEmpty);
+  });
+
+  testWidgets('an open in progress never overlaps another retry', (
+    tester,
+  ) async {
+    await transport.refresh();
+    driver.broken = 'A';
+    await transport.connect('A', 'A');
+    driver.broken = null;
+    final pending = driver.opening = Completer<void>();
+    await tester.pump(const Duration(seconds: 5));
+    expect(transport.retryProgress.value?.running, isTrue);
+    await tester.pump(const Duration(seconds: 20));
+    expect(transport.retryProgress.value?.attempt, 1);
+    final stopped = transport.disconnect();
+    pending.complete();
+    await stopped;
+    expect(transport.retryProgress.value, isNull);
+    expect(driver.closes, ['A', 'A']);
+    expect(driver.opened, isEmpty);
+  });
 
   test(
     'WMI chunk reassembly, running status, clock, garbage and bounded SysEx',

@@ -3,6 +3,22 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_midi_command/flutter_midi_command.dart' as midi;
 
+import 'access_stub.dart' if (dart.library.js_interop) 'access_web.dart';
+
+/// Browser discovery failures the editor can explain without exposing raw
+/// exceptions. An empty device list is a successful discovery, not a failure.
+enum MidiAccessIssue implements Exception {
+  unsupported('Web MIDI unavailable'),
+  denied('MIDI access blocked'),
+  unavailable('Couldn’t start MIDI');
+
+  const MidiAccessIssue(this.message);
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 /// Directions are from OpenMeister's perspective. IDs are opaque and scoped to
 /// the current host. A bidirectional interface can supply both selectors.
 final class MidiPort {
@@ -45,6 +61,9 @@ abstract interface class MidiDriver {
 }
 
 final class PluginDriver implements MidiDriver {
+  /// Reading this flag never initializes the plugin or prompts the user.
+  bool get supported => hasMidiApi;
+
   late final _plugin = midi.MidiCommand();
   final _discovered = <String, midi.MidiDevice>{};
   final _opened = <String, midi.MidiDevice>{};
@@ -60,9 +79,23 @@ final class PluginDriver implements MidiDriver {
       ) ??
       const Stream.empty();
 
+  Future<List<midi.MidiDevice>> _devices() async {
+    if (!kIsWeb) return await _plugin.devices ?? [];
+    if (!supported) throw MidiAccessIssue.unsupported;
+    try {
+      return await _plugin.devices ?? [];
+    } on UnsupportedError {
+      throw MidiAccessIssue.unsupported;
+    } catch (error) {
+      throw isMidiPermissionDenied(error)
+          ? MidiAccessIssue.denied
+          : MidiAccessIssue.unavailable;
+    }
+  }
+
   @override
   Future<List<MidiPort>> discover() async {
-    final devices = await _plugin.devices ?? [];
+    final devices = await _devices();
     _discovered.clear();
     // In plugin 1.4, Darwin and Android name ports from the device's
     // perspective. WinMM, ALSA and Web MIDI use the host's perspective.

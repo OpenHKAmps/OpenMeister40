@@ -38,6 +38,8 @@ After an accepted program announcement on an idle, previously identified wired r
 
 ### Connection recovery
 
+The [retry clock](../lib/midi/retry.dart) waits five seconds after each failed attempt. A dropped port and an unanswered wired panel share a limit of three automatic retries per outage. Reopening an interface alone does not reset an outstanding identity check. A verified reply resets the count. **Retry** starts a fresh cycle and **Disconnect** cancels it. A discovery notification cannot restart a stopped cycle. Denied permissions and conflicting identities require user action.
+
 An idle verified connection checks settings every five seconds. A missed reply can clear identity even during local Store selection. Physical Store on any channel pauses these checks. If Store remains armed locally or on the amp for 20 seconds without fresh status, the app clears the old identity and keeps the Store interlock. This timer skips an active transfer. After release the app can check the connection again. Recovery never resumes Live or repeats a write.
 
 A speaker-jack change invalidates the last wattage. When idle and free of drafts, the app can reread the panel and settings. A status flag alone cannot identify the new wattage. These recovery paths have [synthetic coverage](../test/wired_session_test.dart).

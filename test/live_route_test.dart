@@ -202,7 +202,8 @@ void main() {
       expectLater(live.send(control), throwsStateError),
       expectLater(live.send(control), throwsStateError),
     ]);
-    await route.refresh();
+    expect(route.connected, isFalse);
+    await route.reconnect();
     expect(route.connected, isTrue);
     expect(live.active, isFalse);
     expect(driver.writes.length, 1);

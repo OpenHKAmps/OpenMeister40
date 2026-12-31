@@ -20,7 +20,7 @@
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <meta name="description" content="An independent GrandMeister Deluxe 40 editor and preset manager.">
 
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=1024">
   <meta name="theme-color" content="#08101c">
 
   <!-- iOS meta tags & icons -->
@@ -35,21 +35,33 @@
   <title>OpenMeister</title>
   <link rel="manifest" href="manifest.json">
   <link rel="stylesheet" href="instance.css">
+  <noscript><style>#startup { display: none; }</style></noscript>
   <script defer src="instance.js" data-product="org.openhkamp.openmeister40"></script>
 </head>
 <body>
+  <div id="editor" hidden inert></div>
   <main id="instance">
     <section aria-labelledby="instance-name">
       <header>
         <img src="icons/Icon-192.png" alt="" width="48" height="48">
         <h1 id="instance-name">OpenMeister</h1>
       </header>
-      <div role="status" aria-live="polite" aria-atomic="true">
-        <h2>Starting…</h2>
-        <p></p>
+      <div id="startup">
+        <div role="status" aria-live="polite" aria-atomic="true">
+          <h2>Starting…</h2>
+          <p>If the editor doesn’t start, check your internet connection and try again.</p>
+          <span id="waiting" hidden>Waiting for the other tab</span>
+        </div>
+        <!-- Retain a native retry link if the startup script itself fails to load. -->
+        <a id="startup-link" href="">Try again</a>
+        <button id="help" type="button" hidden>Browser help</button>
+        <button id="retry" type="button" hidden>Try again</button>
       </div>
-      <button type="button" hidden>Try again</button>
-      <noscript>Enable JavaScript and reload this page to continue.</noscript>
+      <noscript>
+        <h2>JavaScript is disabled</h2>
+        <p>Enable JavaScript for this site in your browser settings, then reload the page.</p>
+        <a href="">Reload</a>
+      </noscript>
     </section>
   </main>
 </body>

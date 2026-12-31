@@ -363,11 +363,14 @@ void main() {
     expect(studio.midi.verifiedIdentity, isNull);
     expect(studio.amp.live, isFalse);
     expect(studio.amp.panelCurrent, isFalse);
-    await tester.pump(const Duration(seconds: 3));
+    expect(studio.midi.retryProgress.value?.attempt, 1);
+    await tester.pump(const Duration(seconds: 5));
     await tester.pump(const Duration(seconds: 2));
     driver.onWrite = respond;
-    await tester.pump(const Duration(seconds: 3));
+    expect(studio.midi.retryProgress.value?.attempt, 2);
+    await tester.pump(const Duration(seconds: 5));
     await tester.pump();
+    expect(studio.midi.retryProgress.value, isNull);
     expect(studio.midi.verifiedIdentity?.firmware, '1.16');
     expect(studio.amp.live, isFalse);
     expect(studio.amp.panelCurrent, isTrue);
@@ -390,7 +393,7 @@ void main() {
       driver.opened.clear();
       await studio.midi.refresh();
       expect(studio.midi.connected, isFalse);
-      await tester.pump(const Duration(seconds: 3));
+      await tester.pump(const Duration(seconds: 5));
       await tester.pump();
       expect(studio.midi.verifiedIdentity, isNotNull);
       expect(studio.amp.values[29], 71);
@@ -413,10 +416,14 @@ void main() {
     final respond = driver.onWrite;
     driver.onWrite = null;
     await studio.midi.connect('A', 'A');
+    // Like the Web MIDI plugin, announce the port while opening, before
+    // any reply. This interrupts the transport's first identity check.
+    driver.setup.add(null);
     await tester.pump(const Duration(seconds: 8));
+    expect(studio.midi.retryProgress.value?.attempt, 1);
     expect(studio.amp.awaitingRecovery, isTrue);
     driver.onWrite = respond;
-    await tester.pump(const Duration(seconds: 2));
+    await tester.pump(const Duration(seconds: 5));
     await tester.pump();
     expect(studio.midi.verifiedIdentity?.firmware, '1.16');
     expect(studio.amp.awaitingRecovery, isFalse);
@@ -428,6 +435,168 @@ void main() {
       GmIdentity.request(),
       GmSysex.requestConfig(),
     ]);
+  });
+
+  scenario('a silent amp stops after three checks and manual retry resets it', (
+    tester,
+    studio,
+    driver,
+  ) async {
+    driver.interrupted = 0;
+    final respond = driver.onWrite;
+    driver.onWrite = null;
+    final midi = studio.midi;
+    final progress = midi.retryProgress;
+    await midi.connect('A', 'A');
+    await tester.pump(studio.amp.timeout);
+    for (var attempt = 1; attempt <= 3; attempt++) {
+      expect(progress.value?.attempt, attempt);
+      expect(progress.value?.isPanel, isTrue);
+      expect(progress.value?.secondsRemaining, 5);
+      await tester.pump(const Duration(seconds: 4));
+      expect(progress.value?.secondsRemaining, 1);
+      expect(driver.writes, hasLength(attempt));
+      await tester.pump(const Duration(seconds: 1));
+      expect(progress.value?.running, isTrue);
+      expect(driver.writes, hasLength(attempt + 1));
+      await tester.pump(const Duration(seconds: 2));
+    }
+    expect(progress.value?.exhausted, isTrue);
+    driver.onWrite = respond;
+    driver.setup.add(null);
+    await tester.pump(const Duration(minutes: 1));
+    expect(
+      driver.writes.map((m) => m.bytes),
+      List.filled(4, GmSysex.requestEditBuffer()),
+    );
+    expect(midi.verifiedIdentity, isNull);
+    await studio.retryConnection();
+    await tester.pump();
+    expect(progress.value, isNull);
+    expect(midi.verifiedIdentity?.firmware, '1.16');
+    expect(studio.amp.live, isFalse);
+    expect(driver.writes.skip(4).map((m) => m.bytes), [
+      GmSysex.requestEditBuffer(),
+      GmIdentity.request(),
+      GmSysex.requestConfig(),
+    ]);
+    driver.onWrite = null;
+    await tester.pump(const Duration(seconds: 7));
+    expect(progress.value?.attempt, 1);
+    await midi.disconnect();
+    await tester.pump(const Duration(minutes: 1));
+    expect(progress.value, isNull);
+    expect(driver.writes, hasLength(8));
+  });
+
+  scenario('Store pauses the panel countdown without spending a retry', (
+    tester,
+    studio,
+    driver,
+  ) async {
+    driver.interrupted = 0;
+    final respond = driver.onWrite;
+    driver.onWrite = null;
+    final midi = studio.midi;
+    await midi.connect('A', 'A');
+    await tester.pump(studio.amp.timeout);
+    await tester.pump(const Duration(seconds: 2));
+    driver.emit([0xb0, 80, 127]);
+    await tester.pump(const Duration(seconds: 10));
+    expect(midi.retryProgress.value?.paused, isTrue);
+    expect(midi.retryProgress.value?.secondsRemaining, 3);
+    expect(driver.writes, hasLength(1));
+    driver.onWrite = respond;
+    driver.emit([0xb0, 80, 0]);
+    await tester.pump(const Duration(seconds: 3));
+    expect(midi.verifiedIdentity, isNotNull);
+    expect(midi.retryProgress.value, isNull);
+    expect(studio.amp.live, isFalse);
+  });
+
+  scenario('a reopened USB adapter and its missing amp share three attempts', (
+    tester,
+    studio,
+    driver,
+  ) async {
+    driver.interrupted = 0;
+    final midi = studio.midi;
+    await midi.connect('A', 'A');
+    await tester.pump();
+    driver.opened.clear();
+    driver.broken = 'A';
+    driver.writes.clear();
+    driver.onWrite = null;
+    await midi.refresh();
+    await tester.pump(const Duration(seconds: 5));
+    expect(midi.retryProgress.value?.attempt, 2);
+    driver.broken = null;
+    await tester.pump(const Duration(seconds: 5));
+    expect(midi.connected, isTrue);
+    expect(midi.retryProgress.value?.running, isTrue);
+    await tester.pump(studio.amp.timeout);
+    expect(midi.retryProgress.value?.attempt, 3);
+    expect(midi.retryProgress.value?.isPanel, isTrue);
+    await tester.pump(const Duration(seconds: 7));
+    expect(midi.retryProgress.value?.exhausted, isTrue);
+    await tester.pump(const Duration(minutes: 1));
+    expect(
+      driver.writes.map((m) => m.bytes),
+      List.filled(2, GmSysex.requestEditBuffer()),
+    );
+  });
+
+  scenario('setup changes during a retry cannot start a fourth panel check', (
+    tester,
+    studio,
+    driver,
+  ) async {
+    driver.interrupted = 0;
+    final midi = studio.midi;
+    final respond = driver.onWrite!;
+    driver.onWrite = null;
+    await midi.connect('A', 'A');
+    await tester.pump(studio.amp.timeout);
+    // Invalidate every panel before identification can finish.
+    driver.onWrite = (message) async {
+      driver.setup.add(null);
+      await respond(message);
+    };
+    for (var i = 1; i <= 3; i++) {
+      expect(midi.retryProgress.value?.attempt, i);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+    expect(midi.retryProgress.value?.exhausted, isTrue);
+    await tester.pump(const Duration(minutes: 1));
+    expect(driver.writes, hasLength(4));
+    expect(studio.amp.live, isFalse);
+  });
+
+  scenario('a wrong identity during retry cancels all pending checks', (
+    tester,
+    studio,
+    driver,
+  ) async {
+    driver.interrupted = 0;
+    final midi = studio.midi;
+    final respond = driver.onWrite!;
+    driver.onWrite = null;
+    await midi.connect('A', 'A');
+    await tester.pump(studio.amp.timeout);
+    driver.onWrite = (message) async {
+      if (GmIdentity.isRequest(message)) {
+        driver.emit([..._StartingDriver._identity]..[8] = 0x7f);
+      } else {
+        await respond(message);
+      }
+    };
+    await tester.pump(const Duration(seconds: 5));
+    expect(midi.identityIssue, 'Unexpected model reply');
+    expect(midi.retryProgress.value, isNull);
+    await tester.pump(const Duration(minutes: 1));
+    expect(driver.writes, hasLength(3));
+    expect(midi.verifiedIdentity, isNull);
   });
 
   scenario('an unexpected second identity cannot trigger unattended retries', (
@@ -460,7 +629,7 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
     expect(studio.midi.allowsMute, isFalse);
     driver.ignoreConfig = false;
-    await tester.pump(const Duration(seconds: 3));
+    await tester.pump(const Duration(seconds: 5));
     await tester.pump();
     expect(studio.midi.verifiedIdentity, isNotNull);
     expect(studio.hardware, isFalse);

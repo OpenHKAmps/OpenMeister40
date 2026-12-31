@@ -220,7 +220,8 @@ void main() {
     driver.onWrite = (_) => throw StateError('Uncertain delivery');
     final retry = transport.prepareWrite([first]).authorize();
     await expectLater(retry.send(first), throwsStateError);
-    await transport.refresh();
+    expect(transport.connected, isFalse);
+    await transport.reconnect();
     expect(transport.connected, isTrue);
     await expectLater(retry.send(first), throwsStateError);
     expect(driver.writes.length, 2);
