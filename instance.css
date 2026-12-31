@@ -1,0 +1,37 @@
+#instance {
+  position: fixed;
+  z-index: 1;
+  inset: 0;
+  display: grid;
+  overflow: auto;
+  background: radial-gradient(ellipse at 50% 0, #17345d, #08101c 75%);
+  color: #f4f9ff;
+  font: 1rem/1.55 system-ui, sans-serif;
+}
+#instance section {
+  margin: auto;
+  width: min(85%, 27rem);
+  padding: 2rem 0;
+}
+#instance header {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding-bottom: 1.25rem;
+  border-bottom: 1px solid #385074;
+}
+#instance img { border-radius: 22%; }
+#instance h1 { font-size: 1.1rem; margin: 0; }
+#instance h2 { font-size: 1.75rem; line-height: 1.2; margin-bottom: 0; }
+#instance p { color: #c7dcf7; }
+#instance button {
+  border: 0;
+  border-radius: .5rem;
+  background: #94d9ff;
+  color: #08101c;
+  font: inherit;
+  font-weight: 650;
+  padding: .7rem 1.2rem;
+  cursor: pointer;
+}
+#instance button:focus-visible { outline: 3px solid white; outline-offset: 4px; }
