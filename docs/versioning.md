@@ -19,7 +19,7 @@ Follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html). For thi
 
 ## Changing the version
 
-1. For the next beta, change only `openmeister_prerelease: beta.1` to `openmeister_prerelease: beta.2` in [pubspec.yaml](../pubspec.yaml).
+1. For the next beta, increment only the number in `openmeister_prerelease: beta.N` in [pubspec.yaml](../pubspec.yaml).
 2. Run `python3 -B tool/app_version.py --write` from the repository root. It copies the beta number into Flutter’s numeric suffix and updates the [Dart label](../lib/app_version.dart) and [Windows resource defaults](../windows/runner/Runner.rc). Commit these files together. Run `python3 -B tool/app_version.py` to check them. CI runs the same check.
 3. Update the target version, user-visible changes and affected platforms under [Unreleased](../CHANGELOG.md#unreleased). Leave historical test results intact. Run the [local checks](../CONTRIBUTING.md#local-checks). Changing the source version does not create a tag or publish a release.
 

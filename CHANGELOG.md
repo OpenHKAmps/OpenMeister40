@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-The development target is **1.0.0-beta.1**. This beta focuses on stability. Settings and the license page show the same [public version](docs/versioning.md).
+The development target is **1.0.0-beta.2**. This beta focuses on stability. Settings and the license page show the same [public version](docs/versioning.md).
 
 OpenMeister40 is the standalone GrandMeister Deluxe 40 editor. The desktop app is named **OpenMeister**. See [verification](docs/verification.md) for the tested platforms and [parity](docs/parity.md) for remaining gaps.
 
