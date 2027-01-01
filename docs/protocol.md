@@ -140,6 +140,17 @@ An absent echo alone cannot establish a failed command.
 - The official single-parameter sender has an additional footswitch path for sound channel, modulation, delay and boost. During preset transfer, separate ignore flags can suppress modulation, delay and reverb switch feedback. The shared reset timer is 500 ms. This is a property of the app, not a device timing requirement. No FSM-432 trace has confirmed the routing. OpenMeister does not copy that traffic or discard incoming controls based only on a timer.
 - The official app treats a preset level, a knob gesture and a bypass flag differently. OpenMeister uses the [editor rules](research.md#editor-behavior-from-this-build) for gestures. An incoming level report is never a request to transmit a bypass command.
 
+## Official MIDI field inspection
+
+Static observations from [GM40Remote 1.1.1 (25022702)](research.md#installed-app-inspection). Addresses are from the installed ARM64 executable. A message builder establishes app behavior. Hardware acceptance requires a separate measurement.
+
+- `getPresetDumpParametersFromData:` at `0x10000c260` skips offsets 26–29. The single-preset builder at `0x10000b2c8` initializes those bytes to zero. Offset 30 carries only bit 7 of the combined channel value in its low bit (Noise Gate). No other bits there have an assigned control in the inspected codec. Preserve the original bytes on round trips.
+- `midiControllerMap` and `midiKeyMap` contain no entry for 36. Delay uses field 4. Modulation type and rate share field 12. The app maps Store to 16 and MIDI Learn to 80. These are native parameter IDs, distinct from standard MIDI CC assignments.
+- `sendPresetChange:` at `0x10002e714` pairs Program Change with a SysEx `04` message for decimal field 90 carrying the preset number. It uses the FSM message builder (family member bytes `00 05`). This does not establish a second recall command for the amp.
+- `appMsgFactoryPresetRequest` at `0x10000a77c` constructs command `11` hex. The dictionary decoder expects a 4,096-byte payload for `51` hex and labels it as factory presets. The normal user bank uses `01` and `41`. OpenMeister does not send factory requests.
+
+An offline check of 53 private source files found 89 valid full-bank replies (one distinct bank) and 168 single-record replies. All 11,560 record occurrences (124 distinct records) had zeros at 26–29 and in bits 1–6 of byte 30. The sample included repeated reads of one amp. It cannot establish what other firmware uses these bits for. None of the 86 native parameter replies contained an unrecognized field.
+
 ## Configuration candidates
 
 See [setup editing](settings.md) for the published long fixture, strict bit
