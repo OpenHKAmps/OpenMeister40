@@ -1,5 +1,7 @@
 # OpenMeister40 documentation
 
+[Install the desktop app](../README.md#install) · [Verify and update](desktop.md#download-checks-and-updates) · [Build release packages](desktop-release.md)
+
 | I want to… | Start here |
 | --- | --- |
 | Try the app | [Run from source](../README.md#run-from-source) → [Practice offline](../README.md#try-it-without-an-amp) |

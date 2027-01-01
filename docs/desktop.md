@@ -1,6 +1,17 @@
 # Desktop use and local checks
 
-OpenMeister40 builds the OpenMeister editor for the Deluxe 40. The current application ID is `org.openhkamp.openmeister40`. This source tree has no published release. The [verification record](verification.md) distinguishes local builds, simulations, recorded hardware measurements and outstanding work.
+OpenMeister40 builds the OpenMeister editor for the Deluxe 40. The current application ID is `org.openhkamp.openmeister40`. The [verification record](verification.md) distinguishes local builds, simulations, recorded hardware measurements and outstanding work.
+
+## Download checks and updates
+
+Start with the [install guide](../README.md#install). Download [SHA256SUMS](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.3/SHA256SUMS) from the same [release](https://github.com/OpenHKAmps/OpenMeister40/releases/tag/v1.0.0-beta.3) as your file. Open a terminal in the download folder.
+
+- **macOS** — Run `shasum -a 256 OpenMeister40-1.0.0-beta.3-macOS-universal.zip` and compare all 64 characters with the line for the ZIP. Homebrew also checks its pinned SHA-256.
+- **Linux** — Run `sha256sum --ignore-missing --check SHA256SUMS`. Check that the exact file you plan to use appears with `OK`.
+
+A mismatch means you should discard the download. The checksum checks the file against the release manifest. It does not identify the publisher or establish that Apple has approved the app.
+
+Quit the editor before updating. Homebrew users can run `brew update` then `brew upgrade --cask openhkamps/tap/openmeister40`. For direct downloads, replace the app in Applications or the AppImage, or install the newer Debian package with `sudo apt install ./FILENAME.deb`. Use one install method at a time. To remove a Homebrew installation, run `brew uninstall --cask openhkamps/tap/openmeister40`. For a Debian installation, use `sudo apt remove openmeister40`. For a ZIP or AppImage installation, remove the application file. Keep the library data directory if you want to reuse your presets.
 
 ## Bringing over an earlier library
 
@@ -51,6 +62,6 @@ The launch test accepts more local OpenHKAmp app paths after the first. It requi
 
 ## Distribution remains separate
 
-Ad hoc signatures are for local development. A hardened app with unsigned-team Flutter frameworks failed before opening its first window even though a strict seal check passed. The package check rejects that combination and debugger entitlements. Keep hardened runtime, a matching Developer ID team on all nested code, timestamped signatures, a notarized build, verification of the stapled ticket and a clean-machine launch as separate public distribution requirements. See [Apple's notarization guidance](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) and [common signing problems](https://developer.apple.com/documentation/security/resolving-common-notarization-issues).
+Our downloadable beta uses an ad hoc signature without the hardened runtime. Apple has not notarized it. A hardened app with unsigned-team Flutter frameworks failed before opening its first window even though a strict seal check passed. The package check rejects that combination and debugger entitlements. Keep hardened runtime, a matching Developer ID team on all nested code, timestamped signatures, a notarized build, verification of the stapled ticket and a clean-machine launch as separate requirements for a Developer ID release. See [Apple's notarization guidance](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) and [common signing problems](https://developer.apple.com/documentation/security/resolving-common-notarization-issues).
 
 `python3 -B tool/check_macos.py --distribution "$app"` requires a [clean tagged checkout](versioning.md#checks-for-a-future-release) and checks signatures locally. It cannot establish notarization, official compatibility or readiness to publish. The [Linux package notes](linux.md#debian-packaging-tests) describe development tests. No upload, signing service, public release or publication is part of these checks.

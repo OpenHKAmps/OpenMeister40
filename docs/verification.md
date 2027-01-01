@@ -4,6 +4,14 @@
 
 Short commit IDs identify historical test builds. Some are no longer in the local Git history after consolidation.
 
+## Desktop package checks
+
+[Beta 1.0.0-beta.3](https://github.com/OpenHKAmps/OpenMeister40/releases/tag/v1.0.0-beta.3) uses the unchanged application tag and Flutter 3.50.4. See [installation](../README.md#install) and [packaging](desktop-release.md). These tests did not contact an amp. See the separate wired Deluxe 40 results below.
+
+- **Mac** — The extracted universal ZIP passed signature, architecture, metadata, notice and private-path checks. Isolated copies with a test app ID launched on Apple silicon and under Rosetta. Synthetic file imports and duplicate launches kept one instance. Physical Intel Macs, downloaded-file Gatekeeper behavior and notarization were not verified. The beta is ad hoc signed.
+- **Linux** — Each AppImage and Debian package was built twice from the same bundle on Ubuntu 24.04 with identical bytes. All eight combinations of format, architecture and Ubuntu 24.04 or Debian 13 passed launch, duplicate-window, synthetic file import and exit checks under Xvfb. Debian install, desktop associations and purge passed. The minimal images needed package documentation enabled. GTK logged accessibility warnings.
+- **Limits** — ARM64 ran directly in Linux containers. x86-64 ran under emulation. Docker rejected automatic x86-64 AppImage execution, so the unchanged files ran with explicit QEMU. AppImages used `--appimage-extract-and-run`. Native x86-64, FUSE mounting, accessibility and physical Linux MIDI remain unverified.
+
 ## Official app comparison, December 31, 2026
 
 - **Static inspection.** [GM40Remote 1.1.1 (25022702)](research.md#installed-app-inspection) supplied the document identifier, MIME type, editor behavior and protocol evidence. Both Apple targets import the declared type. [All 90 local factory records](research.md#installed-factory-tables) matched by name and 16-byte representation. No reference data ships in the editor.

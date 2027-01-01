@@ -2,9 +2,11 @@
 
 ## Unreleased
 
-No changes since 1.0.0-beta.3.
+Added desktop packaging tools and installation instructions. The editor code is unchanged.
 
 ## 1.0.0-beta.3
+
+[Desktop downloads](https://github.com/OpenHKAmps/OpenMeister40/releases/tag/v1.0.0-beta.3) include an ad hoc signed universal macOS ZIP and Linux AppImage and Debian packages for x86-64 and ARM64. See [installation](README.md#install) and [test coverage](docs/verification.md#desktop-package-checks).
 
 This beta includes source code and the [web editor](https://openhkamps.github.io/OpenMeister40/). Settings and the license page show the same [public version](docs/versioning.md).
 

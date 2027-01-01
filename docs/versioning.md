@@ -17,6 +17,8 @@ Follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html). For thi
 | Compatible new feature | `1.0.1` → `1.1.0` |
 | Incompatible change, such as dropping support for a documented backup format | `1.1.0` → `2.0.0` |
 
+See [desktop packaging](desktop-release.md) for beta downloads, verification and Homebrew updates.
+
 ## Changing the version
 
 1. For the next beta, increment only the number in `openmeister_prerelease: beta.N` in [pubspec.yaml](../pubspec.yaml).
@@ -32,7 +34,7 @@ When the base version changes, edit the three numbers before `+` in `version`. O
 | Settings and licenses | `1.0.0-beta.1` | Both read the generated Dart label |
 | macOS, iOS and Android | `1.0.0+1` | Flutter maps the beta number to the [Apple](https://docs.flutter.dev/deployment/ios) and [Android](https://docs.flutter.dev/deployment/android) numeric fields |
 | Windows | File version `1.0.0.1` | [Flutter](https://docs.flutter.dev/deployment/windows) supplies the actual build values. The generator updates the resource defaults |
-| Linux archive and Debian package | `1.0.0-beta.1`, `1.0.0~beta1-1` | Packaging reads the manifest. Debian’s [tilde](https://www.debian.org/doc/debian-policy/ch-controlfields.html#version) sorts the beta before stable |
+| Linux AppImage, archive and Debian package | `1.0.0-beta.1`, `1.0.0~beta1-1` | Packaging reads the manifest. Debian’s [tilde](https://www.debian.org/doc/debian-policy/ch-controlfields.html#version) sorts the beta before stable |
 | Web | `1.0.0-beta.1` | The editor uses the same Dart label. Flutter generates numeric fields in `version.json` |
 
 ## When only one platform changes

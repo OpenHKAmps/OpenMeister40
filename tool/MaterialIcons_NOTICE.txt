@@ -1,0 +1,5 @@
+Material Icons
+Copyright 2019 Google LLC. All Rights Reserved.
+Source https://github.com/google/material-design-icons
+The Flutter SDK supplies this font. Its release build selects a subset of glyphs.
+The accompanying SDK license is in MaterialIcons_LICENSE.txt.
