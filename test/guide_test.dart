@@ -116,17 +116,26 @@ void main() {
   ) async {
     await tester.pumpWidget(const MaterialApp(home: AmpGuide()));
     await _search(tester, 'try the simulator');
+    // Workflow searches can also find related topics, such as Store.
+    expect(find.text('Connect MIDI or try the simulator'), findsOneWidget);
     expect(
-      _body(tester),
-      contains('Global Settings → Midi channel → MIDI connection'),
+      find.textContaining('Global Settings → Midi channel → MIDI connection'),
+      findsOneWidget,
     );
-    expect(_body(tester), contains('simsim and press Enter'));
+    expect(find.textContaining('simsim and press Enter'), findsOneWidget);
     await _search(tester, 'find MIDI devices');
     expect(_body(tester), contains('Read current tone'));
     await _search(tester, 'listen after WPS');
     expect(_body(tester), contains('Connect WMI-1'));
     await _search(tester, 'preset catalogue');
     expect(_body(tester), contains('Duplicate'));
+    await _search(tester, '.gm36memory');
+    expect(_body(tester), contains('Library → Import'));
+    expect(_body(tester), contains('18 W becomes 20 W and 36 W becomes 40 W'));
+    expect(_body(tester), contains('Import copy to add the library or Cancel'));
+    await _search(tester, 'Compare temporary reference');
+    expect(_body(tester), contains('cannot confirm the sounding preset'));
+    expect(_body(tester), contains('Store is disabled'));
     await _search(tester, 'Compare with active');
     expect(_body(tester), contains('requires two raw banks'));
     await _search(tester, 'Export SysEx');
@@ -163,6 +172,8 @@ void main() {
         ('live hardware checks', 'discards unsent Monitor edits'),
         ('power soak and mute', 'changes only the local indicator'),
         ('store and copy presets', 'turns off Live edits'),
+        ('store and copy presets', 'holding Store requires a known slot'),
+        ('store and copy presets', 'Simulator saves directly'),
         ('store and copy presets', 'edit a knob to cancel'),
         ('firmware 1.16', 'All 128 presets were changed and restored'),
         ('audition APP slot', 'refreshes settings first'),

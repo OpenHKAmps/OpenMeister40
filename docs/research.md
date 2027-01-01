@@ -34,7 +34,7 @@ The inspected Mac installation of the iPad app was **GM40Remote 1.1.1 (25022702)
 
 To check this build locally, run `shasum -a 256 -c 25022702-SHA256SUMS` from the private manifest directory. If a file changed, identify the new build before reusing the notes. Record each finding with its method, evidence type, regression test and remaining device check.
 
-The import handler `GM40LibraryContainer.importURL:` at `0x10002253c` accepts both GM40Memory and GM36Memory. In this build, `otool -ov` shows GM36Memory and GM36Preset inheriting GM40Memory and GM40Preset with no instance methods of their own. The import handler appends a date on name collisions. OpenMeister [reviews the model change](libraries.md#grandmeister-36-import) and uses numbered copies. These are static findings. An official import and re-export remain unverified.
+The import handler `GM40LibraryContainer.importURL:` at `0x10002253c` accepts both GM40Memory and GM36Memory. In this build, `otool -ov` shows GM36Memory and GM36Preset inheriting GM40Memory and GM40Preset with no instance methods of their own. The import handler appends a date on name collisions. OpenMeister [reviews the model change](libraries.md#grandmeister-36-import) and uses numbered copies. These are static findings. In the [Mac test](verification.md#official-app-re-import-on-mac), GM40Remote opened a converted `.gm40memory` copy, saved edits and exported it via Share. Directly opening a `.gm36memory` file in GM40Remote and exchanging files on a physical iPad remain untested.
 
 ### Program Change and the footswitch
 
@@ -76,7 +76,7 @@ Static inspection traced `setActivePresetNumber:` to `GM40Access.changePreset:` 
 
 ### Library actions
 
-These are static observations from GM40Remote 1.1.1 (25022702). They describe which actions exist in this build. They do not confirm iPad share destinations or the contents of an official re-export.
+These are static observations from GM40Remote 1.1.1 (25022702). They describe which actions exist in this build. The [Mac Share test](verification.md#official-edit-and-share-export) separately verified one exported bank. Share destinations on a physical iPad remain untested.
 
 | Controller | Evidence | OpenMeister behavior |
 | --- | --- | --- |

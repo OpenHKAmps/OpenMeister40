@@ -49,7 +49,11 @@ An identified amp can report a position such as **AMP 24B** (preset 94). You can
 
 ## Choosing a Store destination
 
-Hold **Store** for three seconds to overwrite the current slot in a writable APP library. To copy elsewhere, tap **Store** once to capture the tone and turn Live off. Switch between APP and AMP if needed. While Store is armed in the editor, **both BANK and PRESET only stage a destination**. Choose A–D, a list entry or the displayed preset number to submit it. An armed physical Store blocks recall. Tap Store again or edit a knob to cancel.
+Hold **Store** for three seconds to overwrite the current slot in a writable APP library. To copy elsewhere, tap **Store** once to capture the tone and turn Live off. Switch between APP and AMP if needed. While Store is armed in the editor, **both BANK and PRESET only stage a destination**. Choose A–D or a list entry to submit it. After staging a destination you can also tap the displayed preset number. An armed physical Store blocks recall. Tap Store again or edit a knob to cancel.
+
+To copy your edits, leave Compare off. With Compare on and a known slot, tapping Store captures the saved tone. **Store is disabled while comparing a reported or manually chosen reference.** Exit Compare first.
+
+In Simulator, Store writes directly to the model. Transfer replaces its bank immediately. Holding Store with Compare on restores the previous backup tone immediately when available.
 
 For physical Store, check the destination after two matching bank reads and choose **Store** once. If the AMP slot differs from a previous backup, holding Store can offer to copy the stored AMP tone to APP or, in Compare, review restoring the previous tone. Check the direction and destination before approving. See [session](session.md).
 
@@ -61,13 +65,13 @@ For physical Store, check the destination after two matching bank reads and choo
 | Store to a physical AMP slot | Check the destination and choose **Store** to replace that preset. |
 | Restore a physical AMP bank | Review the number of changed slots and choose **Restore**. Unchanged slots are skipped. |
 | Hold Store with Compare off when the stored AMP slot differs from the last backup | Choose **Continue** to replace the matching APP slot with the stored AMP tone. Unsaved panel edits are excluded. With Compare on, Store instead offers to restore the earlier tone to the physical amp. |
-| Import a `.gm36memory` library from the other model | Review the Power Soak conversion and choose **Import copy**. The source file stays intact. |
+| Import a GrandMeister 36 library | Choose **Library → Import** and select a valid `.gm36memory` file. Review the [Power Soak conversion](libraries.md#grandmeister-36-import). Choose **Import copy** to add a Deluxe 40 library or **Cancel** to add nothing. Both choices leave the file and amp unchanged. |
 | Delete one or more memories | Check the selection. Each deletion leaves a read-only recovery copy. |
 | Save changes over existing memories in Manage presets | Review the local destinations and choose **Save changes**. Saving only a new copy skips this prompt. |
 | Leave Manage presets with unsaved edits | Choose **Save**, **Discard** when available, or **Cancel** to keep editing. Saving here skips a second overwrite prompt. |
 | Choose Discard with unsaved edits | Confirm **Discard** to drop the pending edits or **Cancel** to keep editing. |
 
-**Direct actions** include AMP faceplate recall, Live edits, Revert, mute, Global EQ and selecting a Power Soak level. Holding Store in a writable APP slot also saves immediately. Deleting a preset row in Manage presets supports Undo. Deleting a whole library asks first.
+**Direct actions** include AMP faceplate recall, Live edits, Revert, mute, Global EQ, Global Power Soak and selecting a Power Soak level. Holding Store in a writable APP slot also saves immediately. Deleting a preset row in Manage presets supports Undo. Deleting a whole library asks first.
 
 The [transfer checks](device-controls.md#store-or-restore) can show backup progress or block a write because of a Power Soak or reserved data mismatch. These messages never offer an override. No confirmation requires typing.
 

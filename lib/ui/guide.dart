@@ -130,15 +130,16 @@ final _topics = [
   const GuideTopic(
     'Store and copy presets',
     'OpenMeister · Saving',
-    'In a writable APP library, hold Store for three seconds to save the current slot. To copy elsewhere, tap Store once. This captures the source tone and turns off Live edits. Select APP or AMP. While Store is on, BANK and PRESET browse destinations. Choose A–D or a list entry to continue. Tap Store again or edit a knob to cancel the copy.\n\n'
+    'In a writable APP library, hold Store for three seconds to save the current slot. In AMP, holding Store requires a known slot. For an unknown slot or a different destination, tap Store once. This captures the source tone and turns off Live edits. Select APP or AMP. While Store is on, BANK and PRESET browse destinations. Choose A–D or a list entry to continue. Tap Store again or edit a knob to cancel the copy.\n\n'
         'Store saves each bypassed effect at zero. Turn on Modulation, Delay or Reverb before saving to keep its level.\n\n'
-        'OpenMeister uses an explicit destination for AMP Store. MIDI Learn is the amp’s Store mode. OpenMeister keeps destination selection local until you approve the write. On a verified wired connection, two matching bank reads create a protected backup. Check the destination, then tap Store to overwrite that slot.',
+        'MIDI Learn is the amp’s Store mode. Simulator saves directly. On a wired amp, two matching bank reads create a protected backup. Check the destination, then tap Store to overwrite that slot.',
   ),
   const GuideTopic(
     'Artist libraries and factory presets',
     'OpenMeister · Library',
     'Open Library → Preset catalogue using the music icon. Download an artist bank or choose a saved file. Under Factory presets, choose a bank file or connect a verified wired Deluxe 40 and tap Read factory presets from amp. This adds a protected copy of all 128 factory tones without changing your stored presets. The PDF is a visual reference. Duplicate a protected bank before editing it.\n\n'
-        'Library → Import also accepts .gm40memory libraries, .gm40 text banks, single .gmp presets and complete .syx backups. Select a memory, then tap the red display to choose a named tone. To convert a .gm36memory file, choose it with Import and review the Power Soak positions before accepting a separate Deluxe 40 copy. The official iPad app on Mac re-imported a test library. Exchange on an iPad remains untested.',
+        'Library → Import also accepts .gm40memory libraries, .gm40 text banks, single .gmp presets and complete .syx backups. Select a memory, then tap the red display to choose a named tone. The official iPad app on Mac opened and exported one test library. Exchange on a physical iPad remains untested.\n\n'
+        'Choose Library → Import and select a .gm36memory file. Review Power Soak. 18 W becomes 20 W and 36 W becomes 40 W. Choose Import copy to add the library or Cancel to add nothing. The file and amp stay unchanged.',
   ),
   const GuideTopic(
     'Export or delete several memories',
@@ -167,7 +168,7 @@ final _topics = [
   const GuideTopic(
     'Compare a preset or bank',
     'OpenMeister · Compare',
-    'Tap Compare to see stored values. If the amp gives no position, choose a preset for comparison. Orange rings identify differences. Tap again to return to the edit. Hold Compare to review differences across all 128 slots without writing.\n\n'
+    'Tap Compare to see stored values. If the amp gives no position, choose a preset for comparison. A reported position or manual choice is a temporary reference. It cannot confirm the sounding preset. Store is disabled until you exit this comparison. Orange rings identify differences. Tap again to return to the edit. Hold Compare to review differences across all 128 slots without writing.\n\n'
         'If the AMP slot differs from a previous backup for this connection, Compare can show the earlier tone. Holding Store with comparison off offers to copy the stored AMP tone to APP. With comparison on, holding Store restores the previous slot immediately in Simulator. A physical restore requires review.',
   ),
   const GuideTopic(
@@ -186,7 +187,7 @@ final _topics = [
   const GuideTopic(
     'Transfer or restore a bank',
     'OpenMeister · Wired MIDI beta',
-    'Select an APP library or protected backup. Hold Compare to check differences. Transfer APP memory to AMP saves a backup from two matching reads. Check the destination and changed slots before tapping Restore. OpenMeister writes only changed slots and verifies all 128. Read current tone afterward.\n\n'
+    'Select an APP library or protected backup. Hold Compare to check differences. In Simulator, Transfer replaces the bank immediately. On a wired amp, Transfer APP memory to AMP saves a backup from two matching reads. Check the destination and changed slots before tapping Restore. OpenMeister writes only changed slots and verifies all 128. Read current tone afterward.\n\n'
         'Power Soak mismatch or reserved data mismatch blocks the entire transfer. Choose Compare changes. Match each APP preset to the destination Power Soak before storing locally. For reserved data, use a compatible backup or Store individual presets.',
   ),
   const GuideTopic(

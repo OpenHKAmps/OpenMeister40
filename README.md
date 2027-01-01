@@ -85,7 +85,7 @@ For Android or iOS development, configure the platform SDK, start a simulator or
 3. In an editable APP library, hold **Store** for three seconds to save the current slot. **Switching slots discards unsaved tone edits.**
 4. To practice backups, open **Global Settings → Midi channel → MIDI connection**. On compact screens, choose **MIDI connection** directly. Type `simsim` and press Enter outside a text field to reveal **Simulator**. Selecting it disconnects physical MIDI.
 
-[Manage presets](docs/preset-manager.md) · [Import earlier libraries](docs/desktop.md#bringing-over-an-earlier-library) · [Get artist banks](docs/libraries.md#optional-reference-memories)
+[Manage presets](docs/preset-manager.md) · [Import earlier libraries](docs/desktop.md#bringing-over-an-earlier-library) · [Import a GM36 library](docs/libraries.md#grandmeister-36-import) · [Get artist banks](docs/libraries.md#optional-reference-memories)
 
 ![OpenMeister editor displaying a synthetic preset](test/goldens/editor_landscape.png)
 
