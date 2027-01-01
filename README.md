@@ -8,17 +8,11 @@ Use desktop Chrome for MIDI. [Browser messages](docs/midi.md#browser-messages) e
 
 ## Install
 
-Choose the file for your computer. [1.0.0-beta.4](https://github.com/OpenHKAmps/OpenMeister40/releases/tag/v1.0.0-beta.4) is the first beta packaged for public desktop downloads. Flutter is not required. [Check the download](docs/desktop.md#download-checks-and-updates) against [SHA256SUMS](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.4/SHA256SUMS).
-
-| System | Download |
-| --- | --- |
-| macOS 12 or later, Apple silicon or Intel | [Universal ZIP](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.4/OpenMeister40-1.0.0-beta.4-macOS-universal.zip) |
-| Linux, Intel or AMD 64-bit | [Debian / Ubuntu](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.4/OpenMeister40-1.0.0-beta.4-Linux-amd64.deb) · [AppImage](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.4/OpenMeister40-1.0.0-beta.4-Linux-x86_64.AppImage) |
-| Linux, ARM64 | [Debian / Ubuntu](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.4/OpenMeister40-1.0.0-beta.4-Linux-arm64.deb) · [AppImage](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.4/OpenMeister40-1.0.0-beta.4-Linux-arm64.AppImage) |
+Desktop beta [1.0.0-beta.4](https://github.com/OpenHKAmps/OpenMeister40/releases/tag/v1.0.0-beta.4) runs without Flutter. Choose [macOS](#macos) or [Linux](#linux).
 
 ### macOS
 
-Unzip the download and drag **OpenMeister.app** to Applications. Alternatively, install from our [Homebrew tap](https://github.com/OpenHKAmps/homebrew-tap).
+[Download the universal ZIP](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.4/OpenMeister40-1.0.0-beta.4-macOS-universal.zip) for macOS 12 or later (Apple silicon or Intel). Unzip it and drag **OpenMeister.app** to Applications. Alternatively, install from our [Homebrew tap](https://github.com/OpenHKAmps/homebrew-tap).
 
 ```sh
 brew install --cask openhkamps/tap/openmeister40
@@ -28,7 +22,24 @@ The beta is ad hoc signed and Apple has not notarized it. If macOS blocks the fi
 
 ### Linux
 
-Run `uname -m` to check your processor. Choose Intel or AMD for `x86_64` and ARM64 for `aarch64`. From the download folder on **Ubuntu 24.04 or Debian 13**, install the matching package.
+On **Ubuntu 24.04 or Debian 13**, run this command as your regular user, without `sudo`.
+
+```sh
+curl -fsSL https://openhkamps.github.io/OpenMeister40/install.sh | sh
+```
+
+The [installer](web/install.sh) selects the x86-64 or ARM64 AppImage, verifies the downloads with SHA-256 and adds **OpenMeister** to your applications menu. You can also run `~/.local/bin/openmeister40`. To update, quit the app and rerun the command.
+
+[Requirements and removal](docs/linux.md#desktop-downloads) · [Manual installation](#manual-installation)
+
+#### Manual installation
+
+| System | Download |
+| --- | --- |
+| Linux, Intel or AMD 64-bit | [Debian / Ubuntu](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.4/OpenMeister40-1.0.0-beta.4-Linux-amd64.deb) · [AppImage](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.4/OpenMeister40-1.0.0-beta.4-Linux-x86_64.AppImage) |
+| Linux, ARM64 | [Debian / Ubuntu](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.4/OpenMeister40-1.0.0-beta.4-Linux-arm64.deb) · [AppImage](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.4/OpenMeister40-1.0.0-beta.4-Linux-arm64.AppImage) |
+
+[Verify the download](docs/desktop.md#download-checks-and-updates) against [SHA256SUMS](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.4/SHA256SUMS). Run `uname -m` to check your processor. Choose Intel or AMD for `x86_64` and ARM64 for `aarch64`. From the download folder on **Ubuntu 24.04 or Debian 13**, install the matching package.
 
 ```sh
 sudo apt install "./OpenMeister40-1.0.0-beta.4-Linux-$(dpkg --print-architecture).deb"

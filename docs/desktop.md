@@ -4,14 +4,16 @@ OpenMeister40 builds the OpenMeister editor for the Deluxe 40. The current appli
 
 ## Download checks and updates
 
-Start with the [install guide](../README.md#install). Download [SHA256SUMS](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.4/SHA256SUMS) from the same [release](https://github.com/OpenHKAmps/OpenMeister40/releases/tag/v1.0.0-beta.4) as your file. Open a terminal in the download folder.
+On Linux, the [one-line installer](linux.md#desktop-downloads) verifies its downloads. Quit the editor and rerun the same command to update, or follow the [removal instructions](linux.md#update-or-remove).
+
+For [manual downloads](../README.md#install), get [SHA256SUMS](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.4/SHA256SUMS) from the same [release](https://github.com/OpenHKAmps/OpenMeister40/releases/tag/v1.0.0-beta.4) as your file. Open a terminal in the download folder.
 
 - **macOS** — Run `shasum -a 256 OpenMeister40-1.0.0-beta.4-macOS-universal.zip` and compare all 64 characters with the line for the ZIP. Homebrew also checks its pinned SHA-256.
 - **Linux** — Run `sha256sum --ignore-missing --check SHA256SUMS`. Check that the exact file you plan to use appears with `OK`.
 
 A mismatch means you should discard the download. The checksum checks the file against the release manifest. It does not identify the publisher or establish that Apple has approved the app.
 
-Quit the editor before updating. Homebrew users can run `brew update` then `brew upgrade --cask openhkamps/tap/openmeister40`. For direct downloads, replace the app in Applications or the AppImage, or install the newer Debian package with `sudo apt install ./FILENAME.deb`. Use one install method at a time. To remove a Homebrew installation, run `brew uninstall --cask openhkamps/tap/openmeister40`. For a Debian installation, use `sudo apt remove openmeister40`. For a ZIP or AppImage installation, remove the application file. Keep the library data directory if you want to reuse your presets.
+Quit the editor before updating. Homebrew users can run `brew update` then `brew upgrade --cask openhkamps/tap/openmeister40`. For direct downloads, replace the app in Applications or the AppImage, or install the newer Debian package with `sudo apt install ./FILENAME.deb`. Use one install method at a time. To remove a Homebrew installation, run `brew uninstall --cask openhkamps/tap/openmeister40`. For a Debian installation, use `sudo apt remove openmeister40`. For a ZIP or standalone AppImage, remove the application file. Keep the library data directory if you want to reuse your presets.
 
 ## Bringing over an earlier library
 
