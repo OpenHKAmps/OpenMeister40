@@ -1,5 +1,6 @@
-"""Validate the native release and resolve DT_NEEDED via Debian shlibs."""
+"""Resolve linked libraries and the Linux MIDI plugin's ALSA runtime via shlibs."""
 
+import argparse
 import json
 from pathlib import Path
 import re
@@ -54,36 +55,46 @@ def libraries(bundle, arch):
     return sorted(needed.difference(p.name for p in lib.iterdir()))
 
 
-def dependencies(bundle, arch):
-    # Use the target's shlibs database rather than guessing a library's package
-    # from its SONAME. Ignore installer-only udeb and foreign architecture rows.
+def check_installed(dependency, arch):
+    """Check one generated Depends entry using Debian version ordering."""
+    match = re.fullmatch(r"([a-z0-9+.\-]+)(?: \(>= ([^ )]+)\))?", dependency)
+    require(match, f"Unsupported dependency: {dependency}")
+    package, floor = match.groups()
+    result = output("dpkg-query", "-W", "-f=${db:Status-Status} ${Version}", f"{package}:{arch}")
+    state, _, installed = result.partition(" ")
+    require(state == "installed" and installed, f"Missing {package}:{arch}")
+    if floor:
+        subprocess.run(["dpkg", "--compare-versions", installed, "ge", floor], check=True)
+    return package, floor, installed
+
+
+def dependencies(bundle, arch, *, info=Path("/var/lib/dpkg/info")):
+    # flutter_midi_command_linux opens libasound.so.2 with Dart FFI, so it
+    # need not appear in DT_NEEDED. Resolve it on the same build baseline.
+    needed = set(libraries(bundle, arch)) | {"libasound.so.2"}
+    # Ignore installer-only udeb and foreign architecture rows.
     mapping = {}
-    for path in Path("/var/lib/dpkg/info").glob(f"*:{arch}.shlibs"):
+    for path in info.glob(f"*:{arch}.shlibs"):
         for row in path.read_text().splitlines():
             fields = row.split(maxsplit=2)
             if len(fields) == 3 and fields[1].isdigit():
                 name, abi, dependency = fields
                 mapping.setdefault(f"{name}.so.{abi}", set()).add(dependency)
-    # FFI and the Flutter renderer open libraries by name. In particular, a
-    # GTK-ready system without GLES aborts at startup despite satisfying ldd.
+    # A GTK-ready system without GLES aborts at startup despite satisfying ldd.
     deps = {
-        "libasound2t64 (>= 1.2.14)",
         "libegl1",
         "libgl1",
         "libgles2",
         "shared-mime-info",
     }
-    for soname in libraries(bundle, arch):
+    for soname in sorted(needed):
         candidates = mapping.get(soname, set())
         require(len(candidates) == 1, f"Unresolved or ambiguous library: {soname}")
         dependency = candidates.pop()
-        match = re.fullmatch(r"([a-z0-9+.\-]+)(?: \(>= ([^ )]+)\))?", dependency)
-        require(match, f"Unsupported shlibs dependency: {dependency}")
-        package, floor = match.groups()
-        installed = output("dpkg-query", "-W", "-f=${Version}", f"{package}:{arch}")
-        if floor:
-            subprocess.run(["dpkg", "--compare-versions", installed, "ge", floor], check=True)
-        else:
+        package, floor, installed = check_installed(dependency, arch)
+        if soname == "libasound.so.2":
+            require(package == "libasound2t64", f"Unexpected ALSA provider: {package}")
+        if not floor and soname != "libasound.so.2":
             # GCC runtime shlibs often omit versions. Prefer a conservative
             # build-environment floor to promising compatibility with older ABIs.
             dependency = f"{package} (>= {installed})"
@@ -92,7 +103,22 @@ def dependencies(bundle, arch):
     return ", ".join(sorted(deps))
 
 
+def check_target(declared, resolved, arch):
+    """Allow different build floors only for the same runtime providers."""
+    packages = [check_installed(item, arch)[0] for item in declared.split(", ")]
+    expected = [item.split()[0] for item in resolved.split(", ")]
+    require(sorted(packages) == sorted(expected), "Package providers differ from target")
+
+
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("bundle", type=Path)
+    parser.add_argument("--target", metavar="DEPENDS", help="check on another installed system")
+    args = parser.parse_args()
     architecture = output("dpkg", "--print-architecture").strip()
     require(architecture in MACHINE, f"Unsupported architecture: {architecture}")
-    print(dependencies(Path(sys.argv[1]), architecture))
+    resolved = dependencies(args.bundle, architecture)
+    if args.target is None:
+        print(resolved)
+    else:
+        check_target(args.target, resolved, architecture)

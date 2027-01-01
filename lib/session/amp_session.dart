@@ -138,6 +138,16 @@ class AmpSession extends ChangeNotifier {
   bool get panelCurrent => _send != null && _havePanel;
   bool get busy => reading || _operation != null || _auditioning;
 
+  // Health checks still own the MIDI request slot. Only the presentation
+  // layer may ignore that temporary ownership. Writes always check [busy].
+  bool _checkingConnection = false;
+  bool get foregroundReading => reading && !_checkingConnection;
+  bool get foregroundBusy => busy && !_checkingConnection;
+
+  /// Wait for a pending health check before revalidating a user action.
+  Future<void>? get connectionCheck =>
+      _checkingConnection ? _pending?.future : null;
+
   void _checkPhysical() {
     if (!panelCurrent || busy || _storeArmed) {
       throw StateError(
@@ -773,13 +783,23 @@ class AmpSession extends ChangeNotifier {
     PhysicalOperation? owner,
     _BankRead? staged,
     bool recovery = false,
+    bool checkConnection = false,
     Duration? readTimeout,
   }) {
     if (_operation != owner || (_pair != null && staged == null)) {
       return Future.error(StateError('An AMP change is in progress.'));
     }
     if (_pending != null) {
-      if (_read == operation) return _pending!.future;
+      if (_read == operation) {
+        final response = _pending!.future;
+        // An explicit settings refresh takes over the active status read.
+        if (_checkingConnection && !checkConnection) {
+          _checkingConnection = false;
+          _error = null;
+          notifyListeners();
+        }
+        return response;
+      }
       final link = _connection;
       return _pending!.future.then((_) {
         if (link == _connection) {
@@ -803,6 +823,7 @@ class AmpSession extends ChangeNotifier {
     };
     final pending = _pending = Completer<void>();
     _read = operation;
+    _checkingConnection = checkConnection;
     _timedOut = null;
     _automaticPanel = recovery;
     if (operation == _Read.editBuffer) {
@@ -810,7 +831,7 @@ class AmpSession extends ChangeNotifier {
       if (recovery && hasLocalDraft) _holdDraft();
     }
     _bankRead = operation == _Read.bank ? staged ?? _BankRead() : null;
-    _error = null;
+    if (!_checkingConnection) _error = null;
     void fail(String message) {
       if (_pending != pending) return;
       _error = message;
@@ -832,7 +853,7 @@ class AmpSession extends ChangeNotifier {
       _timedOut = operation;
       fail('Timed out waiting for ${operation.name}.');
     });
-    notifyListeners();
+    if (!_checkingConnection) notifyListeners();
     if (pending == _pending) {
       _dispatched = true;
       if (_sim case final amp?) {
@@ -844,8 +865,10 @@ class AmpSession extends ChangeNotifier {
             if (_pending != pending) return;
             _delivered = true;
             if (_answered) {
+              final quiet = _checkingConnection;
               _finish(accepted: true);
-              notifyListeners();
+              // Synchronous replies already published any status changes.
+              if (!quiet) notifyListeners();
             }
           }, onError: (Object error) => fail('MIDI read failed: $error')),
         );
@@ -899,6 +922,7 @@ class AmpSession extends ChangeNotifier {
     _pending?.complete();
     _pending = null;
     _read = null;
+    _checkingConnection = false;
     if (failedPanel) {
       _havePanel = false;
       _refreshRequired = true;
@@ -958,6 +982,33 @@ class AmpSession extends ChangeNotifier {
   Future<void> refresh() => _query(_Read.editBuffer);
   Future<void> requestConfig({Duration? readTimeout}) =>
       _query(_Read.config, readTimeout: readTimeout);
+
+  /// A wired liveness check uses the same serialized request, timeout and
+  /// report processing as a settings read. It never queues behind user work.
+  Future<void> checkConnection({required Duration readTimeout}) {
+    if (busy || !connected || simulated) return Future.value();
+    return _query(
+      _Read.config,
+      readTimeout: readTimeout,
+      checkConnection: true,
+    );
+  }
+
+  // Identical settings may still provide new mute or effect evidence.
+  // Compare the resulting editor state, not just the four response bytes.
+  Record get _statusSnapshot => (
+    _revision,
+    _reportedMute,
+    _values[9],
+    _values[52],
+    _values[53],
+    _values[54],
+    effectIndicatorSource(52),
+    effectIndicatorSource(53),
+    effectIndicatorSource(54),
+    panelCurrent,
+    _error,
+  );
 
   final _switches = <int, (int, EffectIndicatorSource)>{};
   final _candidateMutes = <int>{};
@@ -1483,6 +1534,7 @@ class AmpSession extends ChangeNotifier {
             }
             _answer();
           case 0x50:
+            final before = _checkingConnection ? _statusSnapshot : null;
             final reported = frame.config;
             if (reported.speakerConnected case final connected?) {
               if (_lastSpeakerStatus != null &&
@@ -1501,8 +1553,9 @@ class AmpSession extends ChangeNotifier {
               }
               _lastSpeakerStatus = connected;
             }
-            if (!listEquals(_config?.bytes, reported.bytes)) _revision++;
-            _config = reported;
+            final changed = !listEquals(_config?.bytes, reported.bytes);
+            if (changed) _revision++;
+            if (changed || !_checkingConnection) _config = reported;
             _reportedMute = reported.globalMute;
             if (_checkingEffects.isNotEmpty &&
                 readingSettings &&
@@ -1519,6 +1572,7 @@ class AmpSession extends ChangeNotifier {
             if (!_selectedPreview && !_recoveredDraft) _observeMutes(reported);
             _values[9] = reported.globalMute ? 127 : 0;
             if (_read == _Read.config) _answer();
+            if (before != null && before == _statusSnapshot) return;
           default:
             return;
         }

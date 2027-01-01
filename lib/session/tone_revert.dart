@@ -167,7 +167,10 @@ extension ToneEditing on AmpSession {
   /// Exclude unrelated external changes and performance-only controls.
   ToneRevert? get toneRevert {
     final history = _history;
-    if (history == null || busy || storeArmed || (live && !panelCurrent)) {
+    if (history == null ||
+        foregroundBusy ||
+        storeArmed ||
+        (live && !panelCurrent)) {
       return null;
     }
     final target = history.target;

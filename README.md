@@ -2,9 +2,46 @@
 
 OpenMeister is a free, open-source editor for the Hughes & Kettner GrandMeister Deluxe 40. Edit tones, organize 128-slot libraries and practice with a simulated amp. No account or official app is required.
 
-**[Open the web editor](https://openhkamps.github.io/OpenMeister40/)** · [Run from source](#run-from-source) · [User guides](docs/README.md) · [Contribute](CONTRIBUTING.md) · [Agent instructions](AGENTS.md)
+**[Open the web editor](https://openhkamps.github.io/OpenMeister40/)** · **[Install the desktop app](#install)** · [Run from source](#run-from-source) · [User guides](docs/README.md) · [Contribute](CONTRIBUTING.md) · [Agent instructions](AGENTS.md)
 
 Use desktop Chrome for MIDI. [Browser messages](docs/midi.md#browser-messages) explain how to resolve startup and permission problems. The web editor keeps its desktop layout at every window size. Scroll or use browser zoom to reach the entire panel. Libraries and preferences stay in that browser profile. Export your libraries before clearing site data.
+
+## Install
+
+Choose the file for your computer. [1.0.0-beta.4](https://github.com/OpenHKAmps/OpenMeister40/releases/tag/v1.0.0-beta.4) is the first beta packaged for public desktop downloads. Flutter is not required. [Check the download](docs/desktop.md#download-checks-and-updates) against [SHA256SUMS](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.4/SHA256SUMS).
+
+| System | Download |
+| --- | --- |
+| macOS 12 or later, Apple silicon or Intel | [Universal ZIP](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.4/OpenMeister40-1.0.0-beta.4-macOS-universal.zip) |
+| Linux, Intel or AMD 64-bit | [Debian / Ubuntu](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.4/OpenMeister40-1.0.0-beta.4-Linux-amd64.deb) · [AppImage](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.4/OpenMeister40-1.0.0-beta.4-Linux-x86_64.AppImage) |
+| Linux, ARM64 | [Debian / Ubuntu](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.4/OpenMeister40-1.0.0-beta.4-Linux-arm64.deb) · [AppImage](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.4/OpenMeister40-1.0.0-beta.4-Linux-arm64.AppImage) |
+
+### macOS
+
+Unzip the download and drag **OpenMeister.app** to Applications. Alternatively, install from our [Homebrew tap](https://github.com/OpenHKAmps/homebrew-tap).
+
+```sh
+brew install --cask openhkamps/tap/openmeister40
+```
+
+The beta is ad hoc signed and Apple has not notarized it. If macOS blocks the first launch, verify the download and follow [Apple’s guidance](https://support.apple.com/en-us/102445) only if you trust the app. Homebrew uses the same ZIP.
+
+### Linux
+
+Run `uname -m` to check your processor. Choose Intel or AMD for `x86_64` and ARM64 for `aarch64`. From the download folder on **Ubuntu 24.04 or Debian 13**, install the matching package.
+
+```sh
+sudo apt install "./OpenMeister40-1.0.0-beta.4-Linux-$(dpkg --print-architecture).deb"
+```
+
+For the **AppImage**, make the file executable and open it. Replace `x86_64` with `arm64` on ARM.
+
+```sh
+chmod +x OpenMeister40-1.0.0-beta.4-Linux-x86_64.AppImage
+./OpenMeister40-1.0.0-beta.4-Linux-x86_64.AppImage
+```
+
+See [Linux requirements and troubleshooting](docs/linux.md#desktop-downloads) for graphics, MIDI and FUSE. [Verify a download or update the app](docs/desktop.md#download-checks-and-updates). Windows, iOS/iPadOS and Android downloads are planned. This beta has no installer for those platforms.
 
 ## Run from source
 

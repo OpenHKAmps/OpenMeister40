@@ -117,6 +117,30 @@ class _RemoteState extends State<Remote> {
     }
   }
 
+  // A read that started before this gesture cannot authorize a write.
+  // Wait only for the active health check, then use the usual validation.
+  Future<bool> _afterConnectionCheck() async {
+    await studio.waitForConnectionCheck();
+    return mounted;
+  }
+
+  Future<void> _setLive(BuildContext dialog, bool enable) async {
+    final amp = studio.amp;
+    if (!enable) {
+      amp.disableLive();
+      return;
+    }
+    if (amp.connectionCheck != null) {
+      await studio.waitForConnectionCheck();
+      if (!mounted ||
+          !dialog.mounted ||
+          ModalRoute.of(dialog)?.isCurrent != true) {
+        return;
+      }
+    }
+    studio.enableLive();
+  }
+
   String get _ampControlStatus {
     final midi = studio.midi;
     final issue = midi.accessIssue;
@@ -127,7 +151,7 @@ class _RemoteState extends State<Remote> {
     if (!midi.canCheckIdentity) {
       return 'Monitor only on this route. Select the same wired MIDI interface for input and output.';
     }
-    if (studio.amp.reading) return 'Waiting for the amp to reply.';
+    if (studio.amp.foregroundReading) return 'Waiting for the amp to reply.';
     final reason = midi.verifiedIdentity == null
         ? 'Deluxe 40 identity unconfirmed.'
         : 'Current amp tone unavailable.';
@@ -367,7 +391,7 @@ class _RemoteState extends State<Remote> {
                   cfg != null &&
                   !cfg.compact &&
                   amp.panelCurrent &&
-                  !amp.busy &&
+                  !amp.foregroundBusy &&
                   !amp.storeArmed;
               return Theme(
                 data: ThemeData.light().copyWith(
@@ -493,21 +517,17 @@ class _RemoteState extends State<Remote> {
                                                     studio.storing ||
                                                     amp.storeArmed ||
                                                     !amp.panelCurrent ||
-                                                    amp.busy)
+                                                    amp.foregroundBusy)
                                             ? null
-                                            : (v) => _guard(() {
-                                                if (v) {
-                                                  studio.enableLive();
-                                                } else {
-                                                  amp.disableLive();
-                                                }
-                                              }),
+                                            : (value) => _guard(
+                                                () => _setLive(dialog, value),
+                                              ),
                                       ),
                                     Wrap(
                                       alignment: WrapAlignment.spaceEvenly,
                                       children: [
                                         TextButton(
-                                          onPressed: amp.reading
+                                          onPressed: amp.foregroundReading
                                               ? null
                                               : () => _guard(amp.requestConfig),
                                           child: const Text(
@@ -515,7 +535,7 @@ class _RemoteState extends State<Remote> {
                                           ),
                                         ),
                                         TextButton(
-                                          onPressed: amp.reading
+                                          onPressed: amp.foregroundReading
                                               ? null
                                               : () => _guard(
                                                   studio.readCurrentTone,
@@ -567,7 +587,8 @@ class _RemoteState extends State<Remote> {
                                 _settingsGroup(physical ? 'AMPLIFIER' : 'APP ONLY', [
                                   if (physical &&
                                       cfg == null &&
-                                      amp.readingSettings)
+                                      (amp.readingSettings &&
+                                          amp.foregroundReading))
                                     const ListTile(
                                       title: Text('Reading amp settings…'),
                                     )
@@ -629,11 +650,14 @@ class _RemoteState extends State<Remote> {
                                         child: TextButton.icon(
                                           icon: const Icon(Icons.refresh),
                                           label: Text(
-                                            amp.readingSettings
+                                            (amp.readingSettings &&
+                                                    amp.foregroundReading)
                                                 ? 'Checking speaker jack…'
                                                 : 'Recheck speaker jack',
                                           ),
-                                          onPressed: amp.busy || amp.storeArmed
+                                          onPressed:
+                                              amp.foregroundBusy ||
+                                                  amp.storeArmed
                                               ? null
                                               : () => _guard(amp.requestConfig),
                                         ),
@@ -648,7 +672,7 @@ class _RemoteState extends State<Remote> {
                                   if (amp.simulated ||
                                       (amp.canAudition && midi.allowsAudition))
                                     TextButton(
-                                      onPressed: amp.reading
+                                      onPressed: amp.foregroundReading
                                           ? null
                                           : () => Navigator.pop(
                                               dialog,
@@ -670,7 +694,7 @@ class _RemoteState extends State<Remote> {
                                               )
                                             : null,
                                         onTap:
-                                            amp.busy ||
+                                            amp.foregroundBusy ||
                                                 !amp.panelCurrent ||
                                                 amp.storeArmed
                                             ? null
@@ -701,7 +725,7 @@ class _RemoteState extends State<Remote> {
                                             : null,
                                         onTap:
                                             !canSetPower ||
-                                                amp.busy ||
+                                                amp.foregroundBusy ||
                                                 !amp.panelCurrent ||
                                                 amp.storeArmed ||
                                                 studio.storing ||
@@ -783,6 +807,9 @@ class _RemoteState extends State<Remote> {
         ),
       );
       if (choice == null || !mounted) return;
+      if (amp.connectionCheck != null && !await _afterConnectionCheck()) {
+        return;
+      }
       final label = byCc[choice.cc]!.label;
       return _command(
         amp.preparePedal(choice.cc, choice.value),
@@ -829,6 +856,9 @@ class _RemoteState extends State<Remote> {
           ),
         );
         if (!mounted || accepted != true) return;
+        if (amp.connectionCheck != null && !await _afterConnectionCheck()) {
+          return;
+        }
         void checkRoute() {
           if (!mounted ||
               !studio.midi.allowsAudition ||
@@ -975,6 +1005,9 @@ class _RemoteState extends State<Remote> {
                 ? 'AMP mute unavailable. $issue. Select Retry to check the amp.'
                 : 'AMP mute unavailable. $_ampControlStatus',
           );
+          return;
+        }
+        if (amp.connectionCheck != null && !await _afterConnectionCheck()) {
           return;
         }
         // Ignore overlapping taps while reading or applying the toggle.
@@ -1125,6 +1158,11 @@ class _RemoteState extends State<Remote> {
                       onRevert: plan == null
                           ? null
                           : () => _guard(() async {
+                              if (hardware &&
+                                  amp.connectionCheck != null &&
+                                  !await _afterConnectionCheck()) {
+                                return;
+                              }
                               if (!identical(buffer, studio.buffer) ||
                                   studio.storing ||
                                   studio.comparing ||
@@ -1219,13 +1257,20 @@ class _RemoteState extends State<Remote> {
                       speakerConnected: cfg?.speakerConnected,
                     ),
                   ),
-                  if (amp.reading || locked)
-                    LinearProgressIndicator(
-                      semanticsLabel: locked
-                          ? _auditionPending
-                                ? 'Auditioning APP tone'
-                                : 'Updating AMP tone'
-                          : 'Reading AMP',
+                  // Keep every child positioned. Otherwise a thin progress
+                  // bar becomes the Stack's only source of intrinsic height.
+                  if (amp.foregroundReading || locked)
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      child: LinearProgressIndicator(
+                        semanticsLabel: locked
+                            ? _auditionPending
+                                  ? 'Auditioning APP tone'
+                                  : 'Updating AMP tone'
+                            : 'Reading AMP',
+                      ),
                     ),
                 ],
               ),

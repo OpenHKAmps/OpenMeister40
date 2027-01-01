@@ -15,6 +15,66 @@ import package_linux_archive as package
 
 
 class LinuxBundleTest(unittest.TestCase):
+    def test_alsa_runtime_follows_native_shlibs_even_without_dt_needed(self):
+        # Synthetic rows for both ABIs, including an irrelevant udeb.
+        with tempfile.TemporaryDirectory() as folder:
+            info = Path(folder)
+            floors = {"amd64": "1.2.11", "arm64": "1.2.14"}
+            for arch, floor in floors.items():
+                (info / f"libasound2t64:{arch}.shlibs").write_text(
+                    f"libasound 2 libasound2t64 (>= {floor})\n"
+                    "udeb: libasound 2 libasound2-udeb\n"
+                )
+            for arch, floor in floors.items():
+                with (
+                    self.subTest(arch=arch),
+                    patch.object(deb, "libraries", return_value=[]),
+                    patch.object(deb, "output", return_value=f"installed {floor}") as query,
+                    patch.object(deb.subprocess, "run") as compare,
+                ):
+                    result = deb.dependencies(info, arch, info=info)
+                    self.assertEqual(result.split(", "), [
+                        f"libasound2t64 (>= {floor})", "libegl1", "libgl1",
+                        "libgles2", "shared-mime-info",
+                    ])
+                    query.assert_called_once_with(
+                        "dpkg-query", "-W", "-f=${db:Status-Status} ${Version}", f"libasound2t64:{arch}"
+                    )
+                    compare.assert_called_once_with(
+                        ["dpkg", "--compare-versions", floor, "ge", floor], check=True
+                    )
+
+    def test_alsa_provider_must_be_known_and_unique(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(deb, "libraries", return_value=[]):
+            info = Path(folder)
+            for rows in ("", "libasound 2 libasound2\n",
+                         "libasound 2 libasound2t64\nlibasound 2 alternative\n"):
+                (info / "libasound2t64:arm64.shlibs").write_text(rows)
+                with (
+                    self.subTest(rows=rows),
+                    patch.object(deb, "output", return_value="installed 1.2.11"),
+                    self.assertRaisesRegex(SystemExit, "libasound"),
+                ):
+                    deb.dependencies(info, "arm64", info=info)
+
+    def test_target_uses_declared_floor_and_requires_all_providers(self):
+        built = "libasound2t64 (>= 1.2.11)"
+        target = "libasound2t64 (>= 1.2.14)"
+        with patch.object(deb, "output", return_value="installed 1.2.14"), \
+                patch.object(deb.subprocess, "run") as compare:
+            deb.check_target(built, target, "arm64")
+            compare.assert_called_once_with(
+                ["dpkg", "--compare-versions", "1.2.14", "ge", "1.2.11"], check=True
+            )
+            with self.assertRaisesRegex(SystemExit, "providers"):
+                deb.check_target(built, target + ", libegl1", "arm64")
+            compare.side_effect = subprocess.CalledProcessError(1, "dpkg")
+            with self.assertRaises(subprocess.CalledProcessError):
+                deb.check_target("libasound2t64 (>= 1.3)", target, "arm64")
+        with patch.object(deb, "output", return_value="config-files 1.2.14"):
+            with self.assertRaisesRegex(SystemExit, "Missing"):
+                deb.check_target(built, target, "arm64")
+
     def test_shared_preflight(self):
         with tempfile.TemporaryDirectory() as folder:
             bundle = Path(folder)

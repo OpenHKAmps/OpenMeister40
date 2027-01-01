@@ -4,6 +4,25 @@
 
 Short commit IDs identify historical test builds. Some are no longer in the local Git history after consolidation.
 
+## Desktop package checks
+
+[Beta 1.0.0-beta.4](https://github.com/OpenHKAmps/OpenMeister40/releases/tag/v1.0.0-beta.4) is the first desktop download. The release notes give the checks and limits for the published binaries. See [installation](../README.md#install) and [packaging](desktop-release.md).
+
+### Connected editor checks
+
+The [compiled Chrome check](../tool/check_web_poll.cjs) uses synthetic Web MIDI ports. It reproduced the previous panel collapse and then passed in 1.0.0-beta.4. A Reverb drag crosses a deliberately delayed five-second settings reply. Global Settings remains usable through the next check. The page stays loaded and sends no MIDI writes.
+
+[Widget tests](../test/device_dialogs_test.dart) verify that a manual read keeps the panel at full size while showing progress. [Session tests](../test/wired_session_test.dart) exercise a simulated connection. The wired tests include a silent cable, Store expiry and recovery without replaying edits.
+
+### Earlier unpublished desktop candidates
+
+The following results apply only to local packages from [the 1.0.0-beta.3 source tag](https://github.com/OpenHKAmps/OpenMeister40/tree/v1.0.0-beta.3) using Flutter 3.50.4. Those desktop packages were never published. These package checks did not contact an amp. See the separate wired Deluxe 40 results below.
+
+- **Mac** — The extracted universal ZIP passed signature, architecture, metadata, notice and private-path checks. Isolated copies with a test app ID launched on Apple silicon and under Rosetta. Synthetic file imports and duplicate launches kept one instance. Physical Intel Macs, downloaded-file Gatekeeper behavior and notarization were not verified. The beta is ad hoc signed.
+- **Linux** — Each AppImage and Debian package was built twice from the same bundle on Ubuntu 24.04 with identical bytes. All eight combinations of format, architecture and Ubuntu 24.04 or Debian 13 passed launch, duplicate-window, synthetic file import and exit checks under Xvfb. Debian install, desktop associations and purge passed. The minimal images needed package documentation enabled. GTK logged accessibility warnings.
+- **Limits** — ARM64 ran directly in Linux containers. x86-64 ran under emulation. Docker rejected automatic x86-64 AppImage execution, so the unchanged files ran with explicit QEMU. The Xvfb tests used `--appimage-extract-and-run`. Native x86-64, accessibility and physical Linux MIDI remain unverified.
+- **FUSE** — In separate ARM64 and x86-64 QEMU guests running Ubuntu kernel 6.8 and FUSE 3, an unprivileged user mounted each original AppImage with `--appimage-mount`. The mounted executable matched the release bundle by SHA-256. This check covers mounting and reading files, independently of the GUI launch tests.
+
 ## Official app comparison, December 31, 2026
 
 - **Static inspection.** [GM40Remote 1.1.1 (25022702)](research.md#installed-app-inspection) supplied the document identifier, MIME type, editor behavior and protocol evidence. Both Apple targets import the declared type. [All 90 local factory records](research.md#installed-factory-tables) matched by name and 16-byte representation. No reference data ships in the editor.

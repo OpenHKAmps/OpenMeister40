@@ -4,6 +4,14 @@ Use Flutter 3.50.4 with Dart 3.14.4. The [Linux MIDI plugin](../pubspec.lock) lo
 
 The [post-review run](verification.md#review-regressions) passed all 688 host tests on Debian ARM64 and emulated x86-64. Results below that cite `982d121` and the earlier installation tests predate the history squash at `1b04859`.
 
+## Desktop downloads
+
+The [AppImage launcher source and notices](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.4/AppImage-runtime-fedfad5-source.tar.gz) cover both architectures. The editor source and packaging tools are in [the version tag](https://github.com/OpenHKAmps/OpenMeister40/tree/v1.0.0-beta.4).
+
+Use the [install instructions](../README.md#linux) for Ubuntu 24.04 and Debian 13. The `.deb` registers the app and supported file types. The AppImage runs without system installation, leaves desktop registration unchanged and still uses system libraries. It needs a compatible glibc, GTK 3, OpenGL, EGL and GLES 2. Other distributions have not been verified. On supported Debian or Ubuntu desktops with missing dependencies, install them with `sudo apt install libgtk-3-0t64 libgl1 libegl1 libgles2 libgl1-mesa-dri libasound2t64`.
+
+For normal AppImage launch, the system needs FUSE support and a mount helper such as `fusermount3` from the `fuse3` package. If mounting is unavailable, run `./OpenMeister40-1.0.0-beta.4-Linux-x86_64.AppImage --appimage-extract-and-run` from the download directory. Substitute `arm64` on ARM. Run the editor as your regular user. Physical MIDI requires the ALSA sequencer and access to `/dev/snd/seq`. The [MIDI guide](midi.md) explains how to choose ports and confirm a reply. Linux hardware MIDI remains unverified.
+
 ## Build and run the Deluxe 40 editor
 
 In a development environment with Flutter on PATH, install the following Debian packages or equivalents. The second line supplies test tools.
@@ -74,3 +82,5 @@ Before staging files, both `tool/package_linux_deb.sh` and `tool/test_linux_deb.
 Earlier local Debian 13.8 arm64 and amd64 installations passed offline launch, MIME handoff and license checks with synthetic files. Both initially failed at startup despite clean `ldd` output. Include `libgles2`, `libgl1` and `libegl1` as runtime dependencies alongside GTK and ALSA. The [portable archive notes](linux-readme.md) list runtime requirements.
 
 These tests predate the GTK shutdown fix. Repeated packaging of an unchanged bundle produced identical archives. Fresh build reproducibility, other distributions and physical MIDI remain unverified.
+
+See [desktop release packaging](desktop-release.md) for the published AppImage and Debian build steps, runtime source and attribution.

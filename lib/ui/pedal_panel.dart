@@ -68,7 +68,7 @@ class _PedalPanelState extends State<PedalPanel> {
                         targets[cc] == null ||
                             !amp.panelCurrent ||
                             amp.storeArmed ||
-                            amp.busy
+                            amp.foregroundBusy
                         ? null
                         : () => Navigator.pop(context, (
                             cc: cc,

@@ -3,6 +3,7 @@ library;
 
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openmeister40/midi/transport.dart';
@@ -70,7 +71,7 @@ class _SettingsPeer extends _WiredFixture {
         sent = frame.payload;
         config.setRange(0, 3, frame.payload);
       } else if (frame.command == 0x10) {
-        respond(GmSysex.reportConfig(config));
+        if (!delaySettings) replySettings();
       } else {
         respond(model.exchange(bytes));
       }
@@ -79,12 +80,26 @@ class _SettingsPeer extends _WiredFixture {
   final WidgetTester tester;
   final List<int> config;
   final commands = <int>[];
+  bool delaySettings = false;
   List<int>? sent;
   late final MidiTransport midi;
   late final Workstation studio;
 
-  Future<void> mountEditor() async {
-    await tester.binding.setSurfaceSize(const Size(360, 640));
+  void replySettings() =>
+      sources.add((id: 'A', bytes: GmSysex.reportConfig(config)));
+
+  // Return from the MIDI write, but hold the reply across multiple frames.
+  // A synchronous reply can hide a disabled button or a progress flash.
+  Future<void> holdHealthCheck() async {
+    commands.clear();
+    delaySettings = true;
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(commands, [0x10]);
+  }
+
+  Future<void> mountEditor({Size size = const Size(360, 640)}) async {
+    await tester.binding.setSurfaceSize(size);
     addTearDown(() => tester.binding.setSurfaceSize(null));
     addTearDown(sources.close);
     addTearDown(setup.close);
@@ -117,6 +132,111 @@ class _SettingsPeer extends _WiredFixture {
 }
 
 void main() {
+  testWidgets('An AMP health check leaves the Revert preview open', (
+    tester,
+  ) async {
+    final peer = _SettingsPeer(tester, [0, 0, 0, 0]);
+    await peer.mountEditor(size: const Size(1024, 748));
+    final amp = peer.studio.amp;
+    final gain = amp.values[56]!;
+    peer.studio.edit(56, gain == 0 ? 1 : 0);
+    await tester.pumpAndSettle();
+    final preview = find.text(amp.toneRevert!.preview);
+    final button = find.text('REVERT');
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: tester.getCenter(button));
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pumpAndSettle();
+    expect(preview, findsOneWidget);
+
+    final editor = find.byType(AmpEditor);
+    final originalSize = tester.getSize(editor);
+    expect(originalSize.height, greaterThan(500));
+    await peer.holdHealthCheck();
+    expect(tester.getSize(editor), originalSize);
+    expect(preview, findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    peer.replySettings();
+    await tester.pumpAndSettle();
+    expect(preview, findsOneWidget);
+    await mouse.removePointer();
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(amp.values[56], gain);
+    expect(find.text('REDO'), findsOneWidget);
+    expect(peer.commands, [0x10]);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Only an explicit settings read shows jack progress', (
+    tester,
+  ) async {
+    final peer = _SettingsPeer(tester, [0, 0, 0, 0]);
+    await peer.mountEditor(size: const Size(1024, 980));
+    final editor = find.byType(AmpEditor);
+    final originalSize = tester.getSize(editor);
+    await peer.settings();
+    final jack = find.text('Recheck speaker jack');
+    final checking = find.text('Checking speaker jack…');
+    expect(jack, findsOneWidget);
+    await peer.holdHealthCheck();
+    expect(tester.getSize(editor), originalSize);
+    expect(checking, findsNothing);
+    expect(jack, findsOneWidget);
+    final amp = peer.studio.amp;
+    final omni = amp.omni;
+    await tester.tap(find.text('APP Omni mode'));
+    await tester.pump();
+    expect(amp.omni, !omni);
+    // A local interaction rebuilds the dialog while the poll is still in flight.
+    expect(jack, findsOneWidget);
+    expect(checking, findsNothing);
+    peer.replySettings();
+    await tester.pumpAndSettle();
+    expect(amp.omni, !omni);
+
+    await tester.ensureVisible(jack);
+    await tester.tap(jack);
+    await tester.pump();
+    expect(peer.commands, [0x10, 0x10]);
+    expect(checking, findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(tester.getSize(editor), originalSize);
+    peer.replySettings();
+    await tester.pumpAndSettle();
+    expect(tester.getSize(editor), originalSize);
+    expect(jack, findsOneWidget);
+    expect(checking, findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  for (final mismatch in [false, true]) {
+    testWidgets(
+      'Live waits for the health check and rechecks the channel (mismatch=$mismatch)',
+      (tester) async {
+        final peer = _SettingsPeer(tester, [0, 0, 0, 0]);
+        await peer.mountEditor(size: const Size(1024, 980));
+        await peer.settings();
+        await peer.holdHealthCheck();
+        await tester.tap(find.text('Live edits'));
+        await tester.pump();
+        expect(peer.studio.amp.live, isFalse);
+        if (mismatch) peer.config[0] = 1; // AMP now receives on channel 2.
+        peer.replySettings();
+        await tester.pumpAndSettle();
+        expect(peer.studio.amp.live, !mismatch);
+        if (mismatch) {
+          expect(
+            find.textContaining('Set APP MIDI channel to 2'),
+            findsOneWidget,
+          );
+        }
+        expect(peer.commands, [0x10]);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+
   testWidgets('The bar and MIDI settings count down the same three retries', (
     tester,
   ) async {
@@ -709,10 +829,15 @@ void main() {
       driver.writes.clear();
       await editOmni();
       final baseline = studio.amp.config!;
+      final baselineBytes = baseline.bytes.toList();
+      final beforeHeartbeat = driver.writes.length;
       await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();
-      expect(studio.amp.config, isNot(same(baseline)));
-      expect(studio.amp.config!.bytes, baseline.bytes);
+      expect(driver.writes.skip(beforeHeartbeat).map((write) => write.bytes), [
+        GmSysex.requestConfig(),
+      ]);
+      expect(studio.amp.config, same(baseline));
+      expect(studio.amp.config!.bytes, baselineBytes);
       await press('Review changes');
       expect(find.text('Confirm SETTINGS'), findsOneWidget);
       await press('Cancel');
@@ -731,7 +856,7 @@ void main() {
       await midi.disconnect();
       await midi.connect('A', 'A');
       await tester.pumpAndSettle();
-      expect(studio.amp.config!.bytes, baseline.bytes);
+      expect(studio.amp.config!.bytes, baselineBytes);
       await press('Review changes');
       expect(find.text('Confirm SETTINGS'), findsNothing);
       expect(
