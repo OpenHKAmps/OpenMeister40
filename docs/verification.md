@@ -35,9 +35,13 @@ On January 1, 2027 a headless CoreMIDI probe identified one wired Deluxe 40 runn
 | Delay precision | CC4/CC36 pairs 55/0, 55/64, 56/63, 56/127, 56/0 and 57/64 produced native codes 110, 111, 112, 113, 112 and 115. Only delay data and checksum changed in panel replies. |
 | Modified flag | Restoring native delay code 33 reproduced the original panel. Status byte 3 still read hex 03 instead of 01. The second native Store cleared bit 1. After addressed recovery the original user bank, panel and settings all matched. |
 
+[Guide tests](../test/guide_test.dart) cover factory reads, restricted amp states and separate results for reset and preset searches. [Session tests](../test/session_test.dart) also check the six measured delay pairs and synthetic FSM echoes across 128 slots.
+
 [Session tests](../test/wired_session_test.dart) cover factory reads without activating the reference, replacing the user bank or changing the comparison baseline. [Status tests](../test/device_dialogs_test.dart) inject menu, test and power failure flags. These four conditions have no physical confirmation.
 
 ## Current confirmation workflow
+
+See [when the editor asks for confirmation](editor.md#when-the-editor-asks-for-confirmation) for the triggers and choices.
 
 The [browser test](../tool/test_web_instance.cjs) imports a synthetic reference through the catalogue and checks for a source notice without a confirmation dialog. The [simulator test](../test/device_dialogs_test.dart) restores one slot and a full bank directly. Copying a stored tone into APP still requires confirmation.
 

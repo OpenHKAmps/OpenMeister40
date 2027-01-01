@@ -91,7 +91,7 @@ int modulationFromControl(int cc, int value, int previous) {
   };
 }
 
-/// Decode the FSM-432's reported CC4/CC36 high/low pair into an eight-bit
+/// Decode a CC4/CC36 pair received over MIDI into an eight-bit
 /// delay value. The low controller's top bit supplies the extra step.
 int delayFromControllers(int high, int low) {
   RangeError.checkValueInInterval(high, 0, 127, 'high');

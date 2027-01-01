@@ -171,6 +171,24 @@ void main() {
     expect(session.values[56], 100);
   });
 
+  test('delay pairs match the six wired firmware 1.16 observations', () {
+    session.connect((_) async => fail('Unexpected output'));
+    reportPanel();
+    // Ordered samples from docs/verification.md, including the 63/64 boundary.
+    for (final (high, low, code) in [
+      (55, 0, 110),
+      (55, 64, 111),
+      (56, 63, 112),
+      (56, 127, 113),
+      (56, 0, 112),
+      (57, 64, 115),
+    ]) {
+      session.receive([0xb0, 4, high]);
+      session.receive([0xb0, 36, low]);
+      expect(session.rawValues[4], code, reason: 'CC4=$high, CC36=$low');
+    }
+  });
+
   test('a local time edit breaks a pending CC4 and CC36 pair', () {
     session.connect((_) => throw StateError('no echo'));
     reportPanel();

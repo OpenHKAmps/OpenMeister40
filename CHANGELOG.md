@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+These changes apply to the desktop and web editors built from source.
+
+- [Read all 128 factory tones](docs/libraries.md#read-factory-presets) into a protected reference on a verified wired Deluxe 40.
+- Ignore validated FSM preset echoes without interrupting MIDI monitoring. Physical FSM-432 testing is pending.
+- Show when an amp menu, test mode or power failure blocks Live edits.
+- Apply routine controls and Power Soak selections directly. [Review recall and overwrites once](docs/editor.md#when-the-editor-asks-for-confirmation). Undo individual preset changes in Manage presets.
+- Find factory presets and reset instructions separately in the offline guide.
+
 ## 1.0.0-beta.4
 
 - First [desktop downloads](https://github.com/OpenHKAmps/OpenMeister40/releases/tag/v1.0.0-beta.4) for macOS and Linux. The macOS ZIP is universal, ad hoc signed and not notarized. Linux packages include AppImage and Debian builds for x86-64 and ARM64. The [tagged source](https://github.com/OpenHKAmps/OpenMeister40/tree/v1.0.0-beta.4) includes the packaging tools.

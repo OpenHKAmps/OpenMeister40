@@ -56,6 +56,6 @@ APP, Simulator and verified wired Live support 256 steps for Modulation Intensit
 
 Run `flutter test test/amp_test.dart` for chart completeness, all selector inputs, delay round trips, all 16 channels and 128 program addresses, malformed events and eight-bit projection preservation. The offline starting sound is synthetic. These tests establish software behavior only.
 
-Open questions include unsampled controller values and firmware, switch boundaries, paired CC4/36, pedal curves, manual mute release and setup overrides. Preserve model, firmware, source, channel, event order and exact payload privately. The [control analyzer](../tool/analyze_controls.dart) and [performance analyzer](../tool/analyze_performance.dart) work on recorded events offline.
+Open questions include unsampled controller values and firmware, switch boundaries, FSM-432 tap messages, pedal curves, manual mute release and setup overrides. Preserve model, firmware, source, channel, event order and exact payload privately. The [control analyzer](../tool/analyze_controls.dart) and [performance analyzer](../tool/analyze_performance.dart) work on recorded events offline.
 
 The private snapshots in `.research/manual/` have a SOURCES manifest and SHA256SUMS. SHA-256 of manual 1.3 is `f5604f5914d562e63c7d04480c0cdc8c45d103df54e13ddaaa6e156621c87fc0`. SHA-256 of the December 26, 2026 guide snapshot is `a1d4d7c265289d26b29237643681d69d4308c2bac31b1ffd930091128fe04eae`.

@@ -59,7 +59,7 @@ The [Live permit](../lib/midi/live_permit.dart) constructs command `0x04` with p
 
 The [Live permit](../lib/midi/live_permit.dart) accepts a delay code from 0 to 255 on an identified wired GM40 with control 4 enabled. It constructs command `04` with payload `04 (code >> 7) (code & 127)`. The second `04` selects Delay Time. Only the dedicated method can issue this native edit. The ordinary Live sender accepts CCs only. Pending native edits use the same queue and revocation checks as CCs.
 
-[Wired readback](verification.md#wired-delay-time) confirmed odd codes that a standalone CC4 skipped. Incoming CC4 sets the high seven bits and clears the low bit. A paired CC36 can supply that bit. The editor does not generate CC36.
+[Wired readback](verification.md#wired-delay-time) confirmed odd codes that a standalone CC4 skipped. Incoming CC4 sets the high seven bits and clears the low bit. A paired CC36 can supply that bit, as [six wired checks](verification.md#factory-bank-and-native-controls) showed. The editor does not generate CC36.
 
 ### Modulation type and rate
 

@@ -44,6 +44,7 @@ final _topics = [
     'OpenMeister · Wired MIDI beta',
     'Save any draft you want to keep first. Enabling Live edits discards unsent Monitor edits and restores the last known amp values in the editor.\n\n'
         'Turn down Master and check the physical Store light is off. Read the current tone and enable Live edits in Global Settings. AMP edits now affect the sound. The 21 Live controls include Clean, Crunch, Lead and Ultra through the channel selector.\n\n'
+        'If the amp reports an open MIDI menu or global menu, test mode or power failure, Live turns off. Check the amp and wait for the status to clear before enabling Live again.\n\n'
         'On one amp with firmware 1.16, tests exercised 25 of 25 manual controllers. A separate MIDI check covered all five Power Soak settings. All 128 presets were changed and restored on that amp. Two final reads matched the original bank. Audio and recovery after an interruption remain unverified.',
   ),
   const GuideTopic(
@@ -112,7 +113,7 @@ final _topics = [
   const GuideTopic(
     'FSM-432 footswitch and expression pedals',
     'Amplifier manual 1.3 · §§2.3, 8.3',
-    'In Preset mode the Mk III flashes a pending bank until you choose A–D. Stompbox mode switches channels directly and disables Tap. Control 1 and 2 accept switches or expression pedals. CC 7 controls pedal volume and CC 64 switches Boost. A physical footswitch can still change the amp while OpenMeister monitors it.',
+    'In Preset mode the Mk III flashes a pending bank until you choose A–D. Stompbox mode switches channels directly and disables Tap. Control 1 and 2 accept switches or expression pedals. CC 7 controls pedal volume and CC 64 switches Boost. A footswitch can change the amp even with Live off. We tested simulated MIDI messages. A physical FSM-432 remains untested.',
   ),
   const GuideTopic(
     'Emulate an expression pedal',
@@ -124,19 +125,19 @@ final _topics = [
     'Revert or redo tone edits',
     'OpenMeister · Revert',
     'Hover or hold Revert to preview changes. Tap once to return edited controls to their values before the first edit. Redo reverses that action until you make a new edit. Leave Compare and cancel Store first.\n\n'
-        'APP and Monitor changes stay local. With Live enabled the amp sound and volume can change immediately. MIDI controller resolution can introduce rounding. Revert never stores presets or sends power or mute commands. Reading the current tone or ending Live clears AMP history.',
+        'APP and Monitor changes stay local. With Live enabled the amp sound and volume can change immediately. MIDI controller resolution can introduce rounding. Revert never stores presets or sends power or mute commands. Reading the current tone or ending Live clears AMP history. The amp’s Modified flag can stay on after you restore the original values. Use Compare to check for differences.',
   ),
   const GuideTopic(
     'Store and copy presets',
     'OpenMeister · Saving',
     'In a writable APP library, hold Store for three seconds to save the current slot. To copy elsewhere, tap Store once. This captures the source tone and turns off Live edits. Select APP or AMP, then choose a bank and A–D or a list entry. Tap Store again or edit a knob to cancel the copy.\n\n'
         'Store saves each bypassed effect at zero. Turn on Modulation, Delay or Reverb before saving to keep its level.\n\n'
-        'On a verified wired connection, two matching bank reads create a protected backup. Check the destination, then tap Store to overwrite that slot.',
+        'OpenMeister uses an explicit destination for AMP Store. It does not arm MIDI Learn on the amp. On a verified wired connection, two matching bank reads create a protected backup. Check the destination, then tap Store to overwrite that slot.',
   ),
   const GuideTopic(
     'Artist libraries and factory presets',
     'OpenMeister · Library',
-    'Open Library → Preset catalogue using the music icon. Download an artist bank or choose a saved file. For Factory presets, choose your own bank file. The PDF is a visual reference. Duplicate a protected bank before editing it.\n\n'
+    'Open Library → Preset catalogue using the music icon. Download an artist bank or choose a saved file. Under Factory presets, choose a bank file or connect a verified wired Deluxe 40 and tap Read factory presets from amp. This adds a protected copy of all 128 factory tones without changing your stored presets. The PDF is a visual reference. Duplicate a protected bank before editing it.\n\n'
         'Library → Import also accepts .gm40memory libraries, .gm40 text banks, single .gmp presets and complete .syx backups. Select a memory, then tap the red display to choose a named tone. To convert a .gm36memory file, choose it with Import and review the Power Soak positions before accepting a separate Deluxe 40 copy. The official iPad app on Mac re-imported a test library. Exchange on an iPad remains untested.',
   ),
   const GuideTopic(
@@ -213,13 +214,13 @@ final _topics = [
   const GuideTopic(
     'CC 16 · Preset indication',
     'Third-party observation · HughAndKettle · Outside manual §8.3',
-    'A report after a Store operation identifies a preset. OpenMeister reads values 0–127 as slots 1–128. This indication alone cannot confirm the stored contents.',
+    'CC 16 reportedly identifies a preset after Store. The wired test observed a separate SysEx report. OpenMeister reads values 0–127 as slots 1–128. This indication alone cannot confirm the stored contents.',
     cc: 16,
   ),
   const GuideTopic(
     'CC 36 · Delay fine step',
-    'Third-party observation · HughAndKettle · Outside manual §8.3',
-    'A reported FSM-432 tap sends CC 4 followed by CC 36. Values 0 and 64 on CC 36 select the lower and upper fine step. This pairing has not been verified on hardware by OpenMeister.',
+    'OpenMeister · Wired Deluxe 40 · Firmware 1.16',
+    'After CC 4, CC 36 values 0–63 select the lower delay step and 64–127 select the upper step. Six pairs sent from a computer matched the amp’s reported values. We haven’t tested taps on a physical FSM-432.',
     cc: 36,
   ),
   const GuideTopic(

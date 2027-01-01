@@ -37,6 +37,24 @@ In a writable APP library, hold **Store** for three seconds to overwrite the cur
 
 For physical Store, check the destination after two matching bank reads and choose **Store** once. If the AMP slot differs from a previous backup, holding Store can offer to copy the stored AMP tone to APP or, in Compare, review restoring the previous tone. Check the direction and destination before approving. See [session](session.md).
 
+## When the editor asks for confirmation
+
+| Action | What you decide |
+| --- | --- |
+| Select a physical AMP slot | **Preview** keeps the current sound. **Recall** switches the amp immediately and can replace unsaved edits. The slot picker is the only prompt. |
+| Store to a physical AMP slot | Check the destination and choose **Store** to replace that preset. |
+| Restore a physical AMP bank | Review the number of changed slots and choose **Restore**. Unchanged slots are skipped. |
+| Hold Store with Compare off when the stored AMP slot differs from the last backup | Choose **Continue** to replace the matching APP slot with the stored AMP tone. Unsaved panel edits are excluded. With Compare on, Store instead offers to restore the earlier tone to the physical amp. |
+| Import a `.gm36memory` library from the other model | Review the Power Soak conversion and choose **Import copy**. The source file stays intact. |
+| Delete one or more memories | Check the selection. Each deletion leaves a read-only recovery copy. |
+| Save changes over existing memories in Manage presets | Review the local destinations and choose **Save changes**. Saving only a new copy skips this prompt. |
+| Leave Manage presets with unsaved edits | Choose **Save**, **Discard** when available, or **Cancel** to keep editing. Saving here skips a second overwrite prompt. |
+| Choose Discard with unsaved edits | Confirm **Discard** to drop the pending edits or **Cancel** to keep editing. |
+
+**Direct actions** include Live edits, Revert, mute, Global EQ and selecting a Power Soak level. Holding Store in a writable APP slot also saves immediately. Deleting a preset row in Manage presets supports Undo. Deleting a whole library asks first.
+
+The [transfer checks](device-controls.md#store-or-restore) can show backup progress or block a write because of a Power Soak or reserved data mismatch. These messages never offer an override. No confirmation requires typing.
+
 ## Implementation
 
 | File in lib/ui | Responsibility |

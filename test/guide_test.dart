@@ -100,8 +100,11 @@ void main() {
     await _search(tester, 'cc4');
     expect(_body(tester), contains('51–1360 ms'));
     await _search(tester, 'cc36');
-    expect(find.textContaining('Third-party observation'), findsOneWidget);
-    expect(_body(tester), contains('has not been verified'));
+    expect(_body(tester), contains('Six pairs sent from a computer'));
+    expect(
+      _body(tester),
+      contains('haven’t tested taps on a physical FSM-432'),
+    );
     await _search(tester, 'cc16');
     expect(_body(tester), contains('slots 1–128'));
     await _search(tester, 'cc80');
@@ -153,6 +156,13 @@ void main() {
           'Split ports and recognized wireless routes are monitor only',
         ),
         ('live hardware checks', '25 of 25'),
+        ('MIDI menu power failure', 'Live turns off'),
+        (
+          'read factory presets from amp',
+          'without changing your stored presets',
+        ),
+        ('Modified flag', 'Use Compare'),
+        ('reset', 'Reset APP defaults'),
         ('live hardware checks', 'discards unsent Monitor edits'),
         ('power soak and mute', 'changes only the local indicator'),
         ('store and copy presets', 'turns off Live edits'),
