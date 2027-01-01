@@ -8,7 +8,7 @@ The [post-review run](verification.md#review-regressions) passed all 688 host te
 
 Use the [install instructions](../README.md#linux) for Ubuntu 24.04 and Debian 13. The `.deb` registers the app and supported file types. The AppImage runs without system installation, leaves desktop registration unchanged and still uses system libraries. It needs a compatible glibc, GTK 3, OpenGL, EGL and GLES 2. Other distributions have not been verified. On supported Debian or Ubuntu desktops with missing dependencies, install them with `sudo apt install libgtk-3-0t64 libgl1 libegl1 libgles2 libgl1-mesa-dri libasound2t64`.
 
-If FUSE mounting is unavailable, run `./OpenMeister40-1.0.0-beta.3-Linux-x86_64.AppImage --appimage-extract-and-run` from the download directory. Substitute `arm64` on ARM. Run the editor as your regular user. Physical MIDI requires the ALSA sequencer and access to `/dev/snd/seq`. The [MIDI guide](midi.md) explains how to choose ports and confirm a reply. Linux hardware MIDI remains unverified.
+For normal AppImage launch, the system needs FUSE support and a mount helper such as `fusermount3` from the `fuse3` package. If mounting is unavailable, run `./OpenMeister40-1.0.0-beta.3-Linux-x86_64.AppImage --appimage-extract-and-run` from the download directory. Substitute `arm64` on ARM. Run the editor as your regular user. Physical MIDI requires the ALSA sequencer and access to `/dev/snd/seq`. The [MIDI guide](midi.md) explains how to choose ports and confirm a reply. Linux hardware MIDI remains unverified.
 
 ## Build and run the Deluxe 40 editor
 

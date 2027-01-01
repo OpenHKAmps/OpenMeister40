@@ -25,4 +25,4 @@ python3 -B "$repo/tool/check_macos.py" "$work/test/OpenMeister.app"
 # A same-filesystem link creates the destination atomically without clobbering it.
 ln "$work/release.zip" "$out"
 shasum -a 256 "$out"
-echo 'Local build only. Verify Developer ID, notarization and launch before distribution.'
+echo 'ZIP verification complete. Signing identity, notarization and launch are separate checks.'

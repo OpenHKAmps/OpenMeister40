@@ -10,7 +10,8 @@ Short commit IDs identify historical test builds. Some are no longer in the loca
 
 - **Mac** — The extracted universal ZIP passed signature, architecture, metadata, notice and private-path checks. Isolated copies with a test app ID launched on Apple silicon and under Rosetta. Synthetic file imports and duplicate launches kept one instance. Physical Intel Macs, downloaded-file Gatekeeper behavior and notarization were not verified. The beta is ad hoc signed.
 - **Linux** — Each AppImage and Debian package was built twice from the same bundle on Ubuntu 24.04 with identical bytes. All eight combinations of format, architecture and Ubuntu 24.04 or Debian 13 passed launch, duplicate-window, synthetic file import and exit checks under Xvfb. Debian install, desktop associations and purge passed. The minimal images needed package documentation enabled. GTK logged accessibility warnings.
-- **Limits** — ARM64 ran directly in Linux containers. x86-64 ran under emulation. Docker rejected automatic x86-64 AppImage execution, so the unchanged files ran with explicit QEMU. AppImages used `--appimage-extract-and-run`. Native x86-64, FUSE mounting, accessibility and physical Linux MIDI remain unverified.
+- **Limits** — ARM64 ran directly in Linux containers. x86-64 ran under emulation. Docker rejected automatic x86-64 AppImage execution, so the unchanged files ran with explicit QEMU. The Xvfb tests used `--appimage-extract-and-run`. Native x86-64, accessibility and physical Linux MIDI remain unverified.
+- **FUSE** — In separate ARM64 and x86-64 QEMU guests running Ubuntu kernel 6.8 and FUSE 3, an unprivileged user mounted each original AppImage with `--appimage-mount`. The mounted executable matched the release bundle by SHA-256. This check covers mounting and reading files, independently of the GUI launch tests.
 
 ## Official app comparison, December 31, 2026
 
