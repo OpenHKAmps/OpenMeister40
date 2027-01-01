@@ -4,6 +4,16 @@
 
 Short commit IDs identify historical test builds. Some are no longer in the local Git history after consolidation.
 
+## Official app re-import on Mac
+
+On January 1, 2027, GM40Remote 1.1.1 (build 25022702), the official iPad app running on macOS, opened a synthetic `.gm40memory` file through Launch Services with USB MIDI disconnected. The production codecs generated a GM36 bank, converted it to GM40 and converted that copy back to GM36. Each official app received its own format.
+
+The official app saved a new archive in Documents. Its bytes differed, but resolving the keyed archive references and comparing typed values showed **zero differences** across all 128 slots and library fields. The fixture included named presets, author credits, four channels, all five Power Soak positions, a writable bank and active slot 47. OpenMeister40 decoded the saved file and matched the source tones and metadata.
+
+In headless Chrome, OpenMeister40 also imported the official GM36Remote save through **Library → Import**. The converted library remained available after reloading.
+
+This covers one import and automatic save on Mac. Manual Share export, protected and sparse banks, physical iPad delivery and amplifier behavior remain separate checks. The private evidence folder `reimport-20270101` contains the synthetic inputs, official saves, comparison script and hashes.
+
 ## Current confirmation workflow
 
 [Simulated wired tests](../test/device_dialogs_test.dart) cover direct Power Soak, Speaker Off and Global Power Soak actions, single confirmations for recall and preset writes, cancellation, stale connections and protected backups. [Manage tests](../test/library_view_test.dart) check that Save on exit commits the reviewed changes once and keeps failed edits available for retry. The revised controls have not been tested on a physical amplifier.

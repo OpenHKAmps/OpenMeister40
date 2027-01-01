@@ -10,7 +10,7 @@ Read [parity](parity.md) for row IDs and [verification](verification.md) for evi
 ## Requires the official app or original evidence
 
 1. Compare V1.1.1 to the historical screenshots and video, including hidden gestures, offline startup, edit cancellation, settings, errors and backgrounding. Capture geometry and typography for each conditional overlay and compare renders at identical dimensions. Retain the compact adaptation. E01–E13.
-2. Import synthetic full, sparse and Unicode banks into an isolated official app library. Export again. Compare all names, authors, active slot, readonly flags and parameter values. Inspect file registration, factory content provenance and collision behavior. L01–L07.
+2. Extend the [full-bank Mac test](verification.md#official-app-re-import-on-mac) to sparse, protected and Unicode banks. Export again. Compare all names, authors, active slot, readonly flags and parameter values. Inspect file registration, factory content provenance and collision behavior. L01–L07.
 3. Obtain bidirectional traces with known slot, knob, delay, CC12/26 and global setting state. Reconcile full and compact config layouts, ACK offsets, live switch behavior, audition ordering and actual inter-message delays. H03–H14.
 
 ## Requires identified equipment

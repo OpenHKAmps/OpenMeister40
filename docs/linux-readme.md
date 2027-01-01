@@ -16,7 +16,7 @@ Close the old app first. A new application ID creates a separate catalog. Select
 
 ## Beta limits
 
-A wired interface with one input and one output can qualify for Live controls after a current tone and Deluxe 40 identity reply. Linux requires ALSA sequencer access. Live starts off. Physical Linux MIDI, wireless equipment, footswitch behavior and official iPad re-import remain unverified.
+A wired interface with one input and one output can qualify for Live controls after a current tone and Deluxe 40 identity reply. Linux requires ALSA sequencer access. Live starts off. Physical Linux MIDI, wireless equipment, footswitch behavior and file exchange on a physical iPad remain unverified.
 
 Tests used a software renderer. An earlier shutdown issue was corrected in the GTK runner. Hardware GPU behavior remains unverified. Allow the app to finish queued file imports before ending a desktop session.
 

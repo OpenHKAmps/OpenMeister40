@@ -137,7 +137,7 @@ final _topics = [
     'Artist libraries and factory presets',
     'OpenMeister · Library',
     'Open Library → Preset catalogue using the music icon. Download an artist bank or choose a saved file. For Factory presets, choose your own bank file. The PDF is a visual reference. Duplicate a protected bank before editing it.\n\n'
-        'Library → Import also accepts .gm40memory libraries, .gm40 text banks, single .gmp presets and complete .syx backups. Select a memory, then tap the red display to choose a named tone. To convert a .gm36memory file, choose it with Import and review the Power Soak positions before accepting a separate Deluxe 40 copy. Official iPad re-import remains unverified.',
+        'Library → Import also accepts .gm40memory libraries, .gm40 text banks, single .gmp presets and complete .syx backups. Select a memory, then tap the red display to choose a named tone. To convert a .gm36memory file, choose it with Import and review the Power Soak positions before accepting a separate Deluxe 40 copy. The official iPad app on Mac re-imported a test library. Exchange on an iPad remains untested.',
   ),
   const GuideTopic(
     'Export or delete several memories',
