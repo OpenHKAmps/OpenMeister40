@@ -23,7 +23,7 @@ See [desktop packaging](desktop-release.md) for beta downloads, verification and
 
 1. For the next beta, increment only the number in `openmeister_prerelease: beta.N` in [pubspec.yaml](../pubspec.yaml).
 2. Run `python3 -B tool/app_version.py --write` from the repository root. It copies the beta number into Flutter’s numeric suffix and updates the [Dart label](../lib/app_version.dart) and [Windows resource defaults](../windows/runner/Runner.rc). Commit these files together. Run `python3 -B tool/app_version.py` to check them. CI runs the same check.
-3. Update the target version, user-visible changes and affected platforms under [Unreleased](../CHANGELOG.md#unreleased). Leave historical test results intact. Run the [local checks](../CONTRIBUTING.md#local-checks). Changing the source version does not create a tag or publish a release.
+3. Add an Unreleased section to the [changelog](../CHANGELOG.md) if needed. Record the target version, user-visible changes and affected platforms there. When publishing, rename the section to the shipped version. Leave historical test results intact. Run the [local checks](../CONTRIBUTING.md#local-checks). Changing the source version does not create a tag or publish a release.
 
 When the base version changes, edit the three numbers before `+` in `version`. Other prerelease labels are `dev`, `dev.N` and `rc.N`. Omit `openmeister_prerelease` for a stable version. Outside beta, set the platform number explicitly. Keep platform numbers increasing for [Android updates](https://developer.android.com/studio/publish/versioning).
 

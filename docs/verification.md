@@ -6,7 +6,11 @@ Short commit IDs identify historical test builds. Some are no longer in the loca
 
 ## Desktop package checks
 
-[Beta 1.0.0-beta.4](https://github.com/OpenHKAmps/OpenMeister40/releases/tag/v1.0.0-beta.4) is the first desktop download. The release notes give the checks and limits for the published binaries. See [installation](../README.md#install) and [packaging](desktop-release.md).
+[Beta 1.0.0-beta.4](https://github.com/OpenHKAmps/OpenMeister40/releases/tag/v1.0.0-beta.4) is the first desktop download. All seven public downloads matched their local sizes and SHA-256 hashes. See [installation](../README.md#install) and [packaging](desktop-release.md).
+
+- **macOS** — The [Homebrew cask](https://github.com/OpenHKAmps/homebrew-tap/blob/main/Casks/openmeister40.rb) installed the same universal ZIP and uninstalled cleanly in a disposable directory. Both architectures passed signature checks. Test copies opened synthetic files, rejected duplicate launches and ran alongside the other editor on Apple silicon and under Rosetta. The app is ad hoc signed. Apple notarization, Gatekeeper on first download and a physical Intel Mac remain unverified.
+- **Linux** — Both formats on ARM64 and emulated x86-64 passed launch, file import, single-instance and exit checks on Ubuntu 24.04 and Debian 13. The Debian packages also passed installation and removal. AppImages ran with extraction in containers and mounted through FUSE in separate QEMU guests. Accessibility, native x86-64 and physical MIDI on Linux remain unverified.
+- **Web** — The [published editor](https://openhkamps.github.io/OpenMeister40/) matched the tagged JavaScript build. Chrome showed the expected version, reloaded without requesting MIDI, imported a synthetic bank and passed the connected editor checks below.
 
 ### Connected editor checks
 
