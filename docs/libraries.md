@@ -115,6 +115,12 @@ method successfully fetched and decoded all 13 pinned files. The HTTP
 client is Dart's BSD-licensed `http` 1.7.0. No network call is needed
 to run `flutter test test/catalogue_test.dart`.
 
+### Read factory presets
+
+Connect a Deluxe 40 over wired MIDI. In **Library → Preset catalogue → Factory presets**, select **Read factory presets from amp**. Wait for the 128-slot reference to appear in the Library. Duplicate it to edit. Reading the same bank again skips the duplicate.
+
+This action leaves your active library and stored amp presets alone. Factory reports contain tones without names or artist credits. The reference keeps the original report separately from user backups. A factory read never resets the amp.
+
 For a local factory bank, expand **Factory presets** and select **Choose bank**. The catalogue adds a valid file immediately as a read-only reference and flags unverified sources. The
 [2017 manufacturer guide](https://hughes-and-kettner.com/?jet_download=14a4b07fcb863dea805c3660e3bff70d7e5f28c9)
 is a PDF of panel images (SHA-256

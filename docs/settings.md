@@ -69,7 +69,7 @@ All numbers in the mask column are hexadecimal.
 | 14 | 0 | 01, 02 | Global Power Soak and power EQ respectively. Zero means global. No channel or Omni |
 | 14 | 1 | 0F | Global, delay, reverb and modulation mute bits. Preserve all four |
 
-GM40Remote 1.1.1 names these flags in both its four-byte reader (`0x10000be84`) and writer (`0x10000b910`). The menu, test and power failure bits were clear in all 136 saved configuration replies checked. Their names come from the app. Physical behavior is unverified. OpenMeister excludes those bits from its editable masks. Speaker connected describes the jack indication and cannot verify a load.
+GM40Remote 1.1.1 names these flags in both its four-byte reader (`0x10000be84`) and writer (`0x10000b910`). The connection bar displays the highest priority reported condition and blocks writes until a full report clears it. The menu, test and power failure bits were clear in all 136 saved configuration replies checked. Their names come from the app. Physical behavior is unverified. OpenMeister excludes those bits from its editable masks. Speaker connected describes the jack indication and cannot verify a load.
 
 With the four-byte layout, CC9 at 127 set bit 0. CC52, CC53 and CC54 at 0 set bits 1, 2 and 3 respectively. Reversing each switch restored the prior byte. No other configuration, panel or bank field changed in these isolated checks. The [mask regression](../test/gm40_mute_masks_test.dart) tests all 16 synthetic combinations against both layouts. Only the individual long-format assignments were measured. In an earlier Reverb sweep, status byte 3 changed by XOR 02, consistent with a modified flag. That observation does not confirm its meaning.
 

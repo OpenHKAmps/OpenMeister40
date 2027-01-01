@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 
 function installMidiFixture() {
-  const state = window.fixture = { access: [], panels: 0, reports: 0, unexpected: [] };
+  const state = window.fixture = { access: [], panels: 0, reports: 0, factory: 0, unexpected: [] };
   const port = id => ({
     id, name: 'Synthetic duplex', manufacturer: 'OpenMeister', state: 'connected',
     async open() { return this; },
@@ -51,6 +51,9 @@ function installMidiFixture() {
       } else {
         respond();
       }
+    } else if (bytes.join() === '240,0,32,68,0,16,0,9,0,17,28,247') {
+      state.factory++;
+      report(0x51, Array(4096).fill(0));
     } else {
       state.unexpected.push([...bytes]);
     }
@@ -133,7 +136,18 @@ async function checkWebPoll(context, href) {
   assert.match(await snapshot(), /Deluxe 40 connected/);
   assert.equal(await dial.getAttribute('aria-valuetext'), edited);
   assert.equal(loads, 1, 'Browser reloaded the editor');
+  await button('Library').click();
+  await button('Preset catalogue').click();
+  await page.getByRole('button', { name: /Factory presets/ }).click();
+  assert.equal(await page.evaluate(() => window.fixture.factory), 0);
+  const read = button('Read factory presets from amp');
+  await read.click();
+  await page.getByText(/Added 128 factory presets/).first().waitFor();
+  await read.click();
+  await page.getByText(/factory presets are already/).first().waitFor();
   const state = await page.evaluate(() => window.fixture);
+  assert.equal(state.factory, 2);
+  console.log('Explicit factory read and duplicate detection passed.');
   assert.deepEqual(state.access, [true]);
   assert.ok(state.panels >= 1 && state.reports >= 3);
   assert.deepEqual(state.unexpected, []);

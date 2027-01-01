@@ -12,9 +12,10 @@ import '../library/text_bank.dart';
 import '../storage/catalog.dart';
 import '../storage/exchange.dart';
 
-/// Imports references without activating them, editing a draft or issuing MIDI.
+/// Only the explicit factory read requests MIDI. References stay inactive.
 class BankCatalogue extends StatefulWidget {
-  const BankCatalogue({super.key, required this.catalog});
+  const BankCatalogue({super.key, required this.catalog, this.onReadFactory});
+  final Future<bool> Function()? onReadFactory;
   final Catalog catalog;
 
   @override
@@ -143,8 +144,23 @@ class _BankCatalogueState extends State<BankCatalogue> {
             ExpansionTile(
               leading: const Icon(Icons.folder_open),
               title: const Text('Factory presets'),
-              subtitle: const Text('From your own file'),
+              subtitle: const Text('From the amp or a local file'),
               children: [
+                if (widget.onReadFactory case final read?)
+                  TextButton.icon(
+                    icon: const Icon(Icons.download_outlined),
+                    label: const Text('Read factory presets from amp'),
+                    onPressed: _busy != null
+                        ? null
+                        : () => _run('Factory reference', () async {
+                            final added = await read();
+                            _notice(
+                              added
+                                  ? 'Added 128 factory presets to the Library.'
+                                  : 'These factory presets are already in the Library.',
+                            );
+                          }),
+                  ),
                 const Padding(
                   padding: EdgeInsets.symmetric(horizontal: 16),
                   child: Text(

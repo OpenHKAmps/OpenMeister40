@@ -170,6 +170,7 @@ class _RemoteState extends State<Remote> {
       MaterialPageRoute(
         builder: (_) => Memories(
           catalog: catalog,
+          onReadFactory: studio.importFactoryPresets,
           appMemory: before.memory,
           appSlot: studio.app.slot,
         ),

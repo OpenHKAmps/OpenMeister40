@@ -152,8 +152,12 @@ final class GmFrame {
   bool get acknowledged => _for(0x4f).first == 127;
   GmConfig get config => GmConfig._(_for(0x50), fromAmp);
   late final GmPreset preset = GmPreset.fromBytes(_for(0x40).sublist(3));
-  late final List<GmPreset> bank = List.unmodifiable([
-    for (var start = 0; start < _for(0x41).length; start += 32)
+  // Distinct getters prevent factory replies from becoming user backups.
+  late final List<GmPreset> bank = _records(0x41);
+  late final List<GmPreset> factoryBank = _records(0x51);
+
+  List<GmPreset> _records(int type) => List.unmodifiable([
+    for (var start = 0; start < _for(type).length; start += 32)
       GmPreset.fromBytes(payload.sublist(start, start + 32)),
   ]);
 }
@@ -188,6 +192,7 @@ abstract final class GmSysex {
 
   static Uint8List requestConfig() => _encode(0x10, []);
   static Uint8List requestBank() => _encode(1, []);
+  static Uint8List requestFactoryBank() => _encode(0x11, []);
   static Uint8List requestEditBuffer() => _encode(0, [127, 127, 0]);
   static Uint8List requestPreset(int slot) => _encode(0, [0, 0, slot]);
 
@@ -239,7 +244,7 @@ abstract final class GmSysex {
     if (bytes.length != 12 && bytes.length != 15) return false;
     try {
       final frame = decode(bytes);
-      return !frame.fromAmp && const {0, 1, 0x10}.contains(frame.command);
+      return !frame.fromAmp && const {0, 1, 0x10, 0x11}.contains(frame.command);
     } on FormatException {
       return false;
     }
@@ -266,10 +271,10 @@ abstract final class GmSysex {
     final length = bytes.length;
     final valid = switch (command) {
       0 => !amp && length == 15,
-      1 || 0x10 => !amp && length == 12,
+      1 || 0x10 || 0x11 => !amp && length == 12,
       4 => length == 15 && bytes[11] <= 1,
       0x40 => length == 47,
-      0x41 => amp && length == maxLength,
+      0x41 || 0x51 => amp && length == maxLength,
       0x4f => amp && (length == 12 || length == 13),
       0x50 => length == 14 || length == 16,
       _ => false,
@@ -296,6 +301,7 @@ abstract final class GmSysex {
     // Validate all records before the caller can accept any part of a dump.
     if (command == 0x40) frame.preset;
     if (command == 0x41) frame.bank;
+    if (command == 0x51) frame.factoryBank;
     return frame;
   }
 }

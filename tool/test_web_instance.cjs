@@ -166,10 +166,10 @@ async function checkBuiltEditor(browser) {
   const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   const base = new URL(html.match(/<base href="([^"]+)"/)[1], origin);
   assert.equal(base.origin, origin);
-  const context = await browser.newContext({
+  const makeContext = () => browser.newContext({
     serviceWorkers: 'block', viewport: { width: 1366, height: 850 },
   });
-  try {
+  const prepare = async context => {
     // Disable native MIDI throughout, including popups and reloads. Pages
     // needing Web MIDI install their own synthetic navigator property.
     await context.addInitScript(() => {
@@ -183,8 +183,19 @@ async function checkBuiltEditor(browser) {
       if (!file.startsWith(root + path.sep) || !fs.existsSync(file)) return route.abort();
       return route.fulfill({ path: file });
     });
+  };
+  // The synthetic factory bank should never enter the export fixtures.
+  const connected = await makeContext();
+  try {
+    await prepare(connected);
+    await checkWebPoll(connected, base.href);
+  } finally {
+    await connected.close();
+  }
+  const context = await makeContext();
+  try {
+    await prepare(context);
     await checkBrowserAccess(context, base.href);
-    await checkWebPoll(context, base.href);
     const page = await context.newPage();
     await page.goto(base.href);
     await page.locator('#instance').waitFor({ state: 'detached' });

@@ -1000,6 +1000,12 @@ class MidiTransport extends ChangeNotifier {
       }
       live?._check();
       if (live == null && !_gm36) {
+        if (listEquals(message, GmSysex.requestFactoryBank()) &&
+            (verifiedIdentity == null || _check != null || _permit != null)) {
+          throw StateError(
+            'Reading factory presets needs an idle, verified Deluxe 40.',
+          );
+        }
         if (identity != null) {
           if (!identical(identity, _check) ||
               !canCheckIdentity ||

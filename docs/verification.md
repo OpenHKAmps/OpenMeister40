@@ -20,6 +20,23 @@ OpenMeister40 imported this export in headless Chrome and retained the bank afte
 
 This checks one writable bank on macOS. Exchange on a physical iPad, protected libraries and amplifier behavior remain separate checks. The private evidence folder `reimport-20270101` contains the inputs, official saves, Share exports, comparisons and hashes.
 
+## Factory bank and native controls
+
+The [Chrome test](../tool/check_web_poll.cjs) used a simulated MIDI port in the compiled web editor. It read the factory bank twice and verified that the second read detected the duplicate.
+
+On January 1, 2027 a headless CoreMIDI probe identified one wired Deluxe 40 running firmware 1.16. These tests used the physical amp. The editor UI and disconnect cases used synthetic peers. No factory or user presets are included in this repository.
+
+| Check | Observed result |
+| --- | --- |
+| Factory read | Two separate factory requests returned the same 4,096 payload bytes. The 4,108-byte replies passed framing and checksum checks. The production codec decoded and re-encoded all 128 records exactly with their original bytes as bases. Seventy slots equaled the user bank on this unit. The user bank, panel and configuration matched before and after. |
+| MIDI Learn | Native field 80 at 127 then 0 echoed both values. Configuration byte 2 went from hex 24 to 25 to 24. The panel and user bank stayed identical. No Program Change was sent during Learn. |
+| Native Store | Field 16 at 127 stored the current 32-byte tone in slot 1 (1A) on both trials. Only that slot changed. The second trial also recorded an addressed report and a field 16 notification with value 0. The original addressed record was restored after each trial, acknowledged, read individually and checked against two identical full-bank reads. |
+| Footswitch | Sending only the companion for 24B (member 05, field 90, value 93) left the 1A panel and settings unchanged. This does not test an FSM-432. |
+| Delay precision | CC4/CC36 pairs 55/0, 55/64, 56/63, 56/127, 56/0 and 57/64 produced native codes 110, 111, 112, 113, 112 and 115. Only delay data and checksum changed in panel replies. |
+| Modified flag | Restoring native delay code 33 reproduced the original panel. Status byte 3 still read hex 03 instead of 01. The second native Store cleared bit 1. After addressed recovery the original user bank, panel and settings all matched. |
+
+[Session tests](../test/wired_session_test.dart) cover factory reads without activating the reference, replacing the user bank or changing the comparison baseline. [Status tests](../test/device_dialogs_test.dart) inject menu, test and power failure flags. These four conditions have no physical confirmation.
+
 ## Current confirmation workflow
 
 The [browser test](../tool/test_web_instance.cjs) imports a synthetic reference through the catalogue and checks for a source notice without a confirmation dialog. The [simulator test](../test/device_dialogs_test.dart) restores one slot and a full bank directly. Copying a stored tone into APP still requires confirmation.

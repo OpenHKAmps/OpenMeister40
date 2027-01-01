@@ -24,7 +24,7 @@ Numbers are decimal. The editor control and binding columns match [the parameter
 | CC | Editor control | Binding | Wired policy | Physical evidence | Observation and limits |
 | ---: | --- | --- | --- | --- | --- |
 | 1 | Mod intensity | modIntensity | Live | Partial | Modulation intensity changed in field 1 and returned. Bypass is separate. |
-| 4 | Delay time | delayTime | Live | Partial | CC4 produced twice the input at 12 sampled values. The editor sends native Delay Time for the extra step. Paired CC36 and audible timing remain unverified. |
+| 4 | Delay time | delayTime | Live | Partial | CC4 produced twice the input at 12 sampled values. The editor sends native Delay Time for the extra step. [Six CC4/36 pairs](verification.md#factory-bank-and-native-controls) passed. Audible timing remains unverified. |
 | 7 | Volume pedal | softVolume | Confirmed | Partial | Emulated pedal values 126 and 127 affected field 57. Separate native recovery was needed. |
 | 9 | Mute | mute | Toggle | Partial | Values 127 and 0 set and cleared global mute mask 01. Fresh configuration confirmed both. |
 | 12 | Modulation type | modType | Live | Partial | Type and five rate bits changed together. Field 12 retained its low bit with even and odd starting rates. Audible names remain unchecked. |
@@ -62,6 +62,7 @@ SysEx command numbers are hexadecimal. See [protocol framing](protocol.md#frame-
 | Universal identity 06 01 → 06 02 | Eligible route only | A solicited panel preceded model identification. Two recorded read sequences returned firmware 1.16, with one extra startup panel check on the first pass. No serial number or proof of physical disconnection. |
 | Panel and stored reads 00 → 40 | Read | The edit buffer has a separate address. All 128 individual stored replies matched corresponding full-bank records. Edit-buffer byte 12 matched five external recalls on one unit. Recall checks the requested address twice. There is no automatic return to an inferred slot. |
 | Bank 01 → 41 | Read | Two matching 4,108-byte bank reports are required for a protected backup. Names, configuration and unsaved edits are outside the bank. |
+| Factory 11 → 51 | Explicit read on verified GM40 | [Two matching replies](verification.md#factory-bank-and-native-controls). This action creates a read-only catalogue reference. |
 | Configuration 10 → 50 | Read | A 16-byte reply was measured. The 14-byte candidate stays offline. Status bits, including speaker detection, remain provisional. |
 | Receive channel and Omni 50 | Apply changes | Channel 1 → 2 → 1 with Omni on, and Omni on → off → on with channel 1. Immediate and subsequent reports agreed. Receiver filtering and power-cycle persistence remain untested. |
 | Global EQ and global Power Soak modes | Experimental | Headless Workstation read back each mode off and on separately on firmware 1.16. Global EQ applies directly. Global Power Soak applies directly after the speaker-jack check. Check the cabinet first. |
@@ -87,9 +88,9 @@ Before sending, the app checks that a fresh configuration matches the initial se
 - **Hold Store.** The AMP branch of `storeEditPreset` calls `sendStorePreset` (`0x10002e83c`) which constructs field 16 with value 127. The outgoing payload contains no slot address. In the opposite direction, the receive handler at `0x10002fc44` compares a Store report’s value with the edit preset number. A received slot number cannot be reused as an outgoing Store value.
 - **Tap Store.** The Store button sets the configuration’s MIDI Learn flag. The field 80 getter `midiCtrlMidiLearn` (`0x10001368c`) encodes off as 0 and on as 127. Its setter treats values above 126 as on. The settings report separately carries Learn in byte 2, bit 0. This is part of Store destination selection. It provides no evidence of assignable knob mappings.
 
-OpenMeister uses [incoming Store guards](../test/gm40_bank_interruption_test.dart) and conservatively treats field 80 or CC80 values of 64 and above as armed. Store uses addressed records (`40` hex) with explicit destinations and readback. Neither native field is enabled for output. The verified [128-slot restoration](verification.md#full-bank-restore) used addressed records. The physical GM40 logs reviewed here contain no single-parameter 16 or 80 exchange.
+OpenMeister uses [incoming Store guards](../test/gm40_bank_interruption_test.dart) and conservatively treats field 80 or CC80 values of 64 and above as armed. Store uses addressed records (`40` hex) with explicit destinations and readback. Neither native field is enabled for output. The verified [128-slot restoration](verification.md#full-bank-restore) used addressed records. The [January 1 probe](verification.md#factory-bank-and-native-controls) verified native fields 16 and 80 on one GM40.
 
-To verify the distinction, capture tap, cancel and hold separately against an isolated simulated peer. Record both directions and check for Program Change and configuration messages. A hardware check would need a known expendable slot, a verified original bank and a full comparison after restoration. An armed amp can overwrite a slot on Program Change.
+The editor retains addressed Store because it binds the write to a specific reviewed destination. Native Store commits the current edit buffer without a destination in the message. An armed amp can overwrite a slot on Program Change.
 
 ## Store and recovery boundaries
 

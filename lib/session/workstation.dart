@@ -835,6 +835,40 @@ class Workstation extends ChangeNotifier {
     r'(?: • \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}(?:\d{3})?)+$',
   );
 
+  /// Add a read-only reference, never a recovery baseline or active library.
+  /// The factory report has no titles. Keep its digest for deduplication.
+  Future<bool> importFactoryPresets() async {
+    final identity = midi.verifiedIdentity;
+    final route = amp.routeGeneration;
+    void checkRoute() {
+      if (identity == null ||
+          !identical(identity, midi.verifiedIdentity) ||
+          route != amp.routeGeneration ||
+          amp.simulated ||
+          storing) {
+        throw StateError(
+          'Connect a verified Deluxe 40 and finish Store first.',
+        );
+      }
+    }
+
+    checkRoute();
+    if (amp.connectionCheck != null) await waitForConnectionCheck();
+    checkRoute();
+    final bytes = await amp.readFactoryBank();
+    checkRoute();
+    final digest = sha256.convert(bytes).toString();
+    if (catalog.hasReference(digest)) return false;
+    final factory = GmSysex.decode(bytes).factoryBank;
+    final library = Gm40Library(
+      name: 'Factory presets (GM40)',
+      readOnly: true,
+      presets: [for (final slot in factory) Gm40Preset.fromSysex(slot.values)],
+    );
+    await catalog.addReference(Memory(library, factoryReport: bytes), digest);
+    return true;
+  }
+
   Future<void> backup() async {
     if (hardware && !amp.simulated) {
       await _protect(amp.routeGeneration, explicitBackup: true);

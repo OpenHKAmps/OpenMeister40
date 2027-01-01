@@ -14,7 +14,7 @@ part 'physical_operation.dart';
 part 'panel_recovery.dart';
 part 'tone_revert.dart';
 
-enum _Read { editBuffer, bank, config }
+enum _Read { editBuffer, bank, config, factoryBank }
 
 /// Why a GM40 effect switch is displayed this way. None of these sources
 /// establish whether an effect can actually be heard.
@@ -818,6 +818,7 @@ class AmpSession extends ChangeNotifier {
     }
     final request = switch (operation) {
       _Read.bank => GmSysex.requestBank(),
+      _Read.factoryBank => GmSysex.requestFactoryBank(),
       _Read.editBuffer => GmSysex.requestEditBuffer(),
       _Read.config => GmSysex.requestConfig(),
     };
@@ -830,7 +831,11 @@ class AmpSession extends ChangeNotifier {
       _recoveryPanelReceived = false;
       if (recovery && hasLocalDraft) _holdDraft();
     }
-    _bankRead = operation == _Read.bank ? staged ?? _BankRead() : null;
+    _bankRead = switch (operation) {
+      _Read.bank => staged ?? _BankRead(),
+      _Read.factoryBank => staged,
+      _ => null,
+    };
     if (!_checkingConnection) _error = null;
     void fail(String message) {
       if (_pending != pending) return;
@@ -909,7 +914,11 @@ class AmpSession extends ChangeNotifier {
             _error != null ||
             (!_havePanel && !_recoveryPanelReceived));
     final bytes = _bankRead?.bytes;
-    if (accepted && _pair == null && _error == null && bytes != null) {
+    if (accepted &&
+        _read == _Read.bank &&
+        _pair == null &&
+        _error == null &&
+        bytes != null) {
       _capture(bytes);
     }
     _bankRead = null;
@@ -976,6 +985,23 @@ class AmpSession extends ChangeNotifier {
         notifyListeners();
       }
     }
+  }
+
+  /// Read a factory reference without replacing the stored bank or panel.
+  /// Reject interrupted requests, even when the previous driver replies late.
+  Future<Uint8List> readFactoryBank() async {
+    if (busy || simulated || !connected || live) {
+      throw StateError(
+        'Connect an idle Deluxe 40 before reading factory presets.',
+      );
+    }
+    final route = routeGeneration;
+    final result = _BankRead();
+    await _query(_Read.factoryBank, staged: result);
+    if (routeGeneration != route || result.bytes == null || _error != null) {
+      throw StateError(_error ?? 'Factory read interrupted.');
+    }
+    return result.bytes!.asUnmodifiableView();
   }
 
   Future<void> requestBank() => _query(_Read.bank);
@@ -1526,6 +1552,11 @@ class AmpSession extends ChangeNotifier {
             _publishPanel(frame, explicitPanel: explicitPanel);
             if (frame.isEditBuffer && _read == _Read.editBuffer) _answer();
           case 0x41:
+          case 0x51:
+            if (_read !=
+                (frame.command == 0x51 ? _Read.factoryBank : _Read.bank)) {
+              return;
+            }
             final bank = _bankRead;
             if (bank == null || !_dispatched) return;
             if (bank.bytes != null) {
