@@ -8,13 +8,13 @@ Use desktop Chrome for MIDI. [Browser messages](docs/midi.md#browser-messages) e
 
 ## Install
 
-Choose one download for your computer. [1.0.0-beta.3](https://github.com/OpenHKAmps/OpenMeister40/releases/tag/v1.0.0-beta.3) includes the desktop apps and [SHA256SUMS](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.3/SHA256SUMS). You can use the editor without installing Flutter.
+Choose the file for your computer. [1.0.0-beta.4](https://github.com/OpenHKAmps/OpenMeister40/releases/tag/v1.0.0-beta.4) is the first beta packaged for public desktop downloads. Flutter is not required. [Check the download](docs/desktop.md#download-checks-and-updates) against [SHA256SUMS](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.4/SHA256SUMS).
 
 | System | Download |
 | --- | --- |
-| macOS 12 or later, Apple silicon or Intel | [Universal ZIP](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.3/OpenMeister40-1.0.0-beta.3-macOS-universal.zip) |
-| Linux, Intel or AMD 64-bit | [Debian / Ubuntu](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.3/OpenMeister40-1.0.0-beta.3-Linux-amd64.deb) · [AppImage](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.3/OpenMeister40-1.0.0-beta.3-Linux-x86_64.AppImage) |
-| Linux, ARM64 | [Debian / Ubuntu](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.3/OpenMeister40-1.0.0-beta.3-Linux-arm64.deb) · [AppImage](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.3/OpenMeister40-1.0.0-beta.3-Linux-arm64.AppImage) |
+| macOS 12 or later, Apple silicon or Intel | [Universal ZIP](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.4/OpenMeister40-1.0.0-beta.4-macOS-universal.zip) |
+| Linux, Intel or AMD 64-bit | [Debian / Ubuntu](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.4/OpenMeister40-1.0.0-beta.4-Linux-amd64.deb) · [AppImage](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.4/OpenMeister40-1.0.0-beta.4-Linux-x86_64.AppImage) |
+| Linux, ARM64 | [Debian / Ubuntu](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.4/OpenMeister40-1.0.0-beta.4-Linux-arm64.deb) · [AppImage](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.4/OpenMeister40-1.0.0-beta.4-Linux-arm64.AppImage) |
 
 ### macOS
 
@@ -31,14 +31,14 @@ The beta is ad hoc signed and Apple has not notarized it. If macOS blocks the fi
 Run `uname -m` to check your processor. Choose Intel or AMD for `x86_64` and ARM64 for `aarch64`. From the download folder on **Ubuntu 24.04 or Debian 13**, install the matching package.
 
 ```sh
-sudo apt install "./OpenMeister40-1.0.0-beta.3-Linux-$(dpkg --print-architecture).deb"
+sudo apt install "./OpenMeister40-1.0.0-beta.4-Linux-$(dpkg --print-architecture).deb"
 ```
 
 For the **AppImage**, make the file executable and open it. Replace `x86_64` with `arm64` on ARM.
 
 ```sh
-chmod +x OpenMeister40-1.0.0-beta.3-Linux-x86_64.AppImage
-./OpenMeister40-1.0.0-beta.3-Linux-x86_64.AppImage
+chmod +x OpenMeister40-1.0.0-beta.4-Linux-x86_64.AppImage
+./OpenMeister40-1.0.0-beta.4-Linux-x86_64.AppImage
 ```
 
 See [Linux requirements and troubleshooting](docs/linux.md#desktop-downloads) for graphics, MIDI and FUSE. [Verify a download or update the app](docs/desktop.md#download-checks-and-updates). Windows, iOS/iPadOS and Android downloads are planned. This beta has no installer for those platforms.

@@ -17,23 +17,11 @@ export SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD)
 tools="$PWD/tool"
 ```
 
-**Rebuilding v1.0.0-beta.3** — That tag predates these packaging scripts. Leave its source unchanged. Set `tools` to the absolute `tool` directory in a separate checkout containing the packagers. For Linux only, stage these files separately so all source and version checks still run against the tag.
-
-```sh
-stage=$(mktemp -d)
-mkdir "$stage/tool"
-for file in lib docs linux LICENSE; do ln -s "$PWD/$file" "$stage/"; done
-for file in app_version.py release_check.py package_linux_archive.py check_product.py; do
-  ln -s "$PWD/tool/$file" "$stage/tool/"
-done
-cp "$tools"/{MaterialIcons_NOTICE.txt,linux_deb_dependencies.py,package_linux_deb.sh,test_linux_deb.sh,package_linux_appimage.py} "$stage/tool/"
-export PYTHONPATH="$PWD/tool"
-tools="$stage/tool"
-```
+The first public desktop tag, `v1.0.0-beta.4`, includes the packaging tools. Build with the tools from the same tag as the app. Keep the earlier `v1.0.0-beta.3` tag unchanged.
 
 ## Universal macOS ZIP
 
-On a Mac with Xcode, start from the tagged app checkout. Use the separate packager path above if needed.
+On a Mac with Xcode, start from the tagged app checkout.
 
 ```sh
 flutter build macos --release --no-pub
@@ -45,7 +33,7 @@ The beta packager checks the tag and both architectures, strips debug paths from
 
 ## Linux packages
 
-Build once per architecture on Ubuntu 24.04 with the [Linux tools](linux.md), `liblzma-dev`, `dpkg-dev`, `binutils`, `xz-utils`, `curl` and `squashfs-tools`. Use a native or emulated system matching the target. The archive below supplies notices and sources for the pinned launcher. Recover its exact bytes from the first beta if the upstream rolling build changes. The packager verifies the launcher's digest and architecture before assembly.
+Build once per architecture on Ubuntu 24.04 with the [Linux tools](linux.md), `liblzma-dev`, `dpkg-dev`, `binutils`, `xz-utils`, `curl` and `squashfs-tools`. Use a native or emulated system matching the target. For the first build, set `SOURCE_KIT` and `APPIMAGE_RUNTIME` to the absolute paths of the pinned source archive and the matching raw launcher. For a rebuild after publication, leave both unset to recover those inputs from the first public desktop release. The packager verifies the launcher's digest and architecture before assembly.
 
 ```sh
 arch=$(dpkg --print-architecture)
@@ -58,19 +46,27 @@ flutter build linux --release --no-pub
 bundle="$PWD/build/linux/$target/release/bundle"
 python3 -B tool/release_check.py linux "$bundle"
 export MATERIAL_NOTICES=$(mktemp -d)
-base=https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.3
+base=https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.4
 kit=AppImage-runtime-fedfad5-source
 rev=fedfad51acc2860b2916a1eef32ba4a500ff31ef
 (
   cd "$MATERIAL_NOTICES"
-  curl -fLsS "$base/$kit.tar.gz" -o "$kit.tar.gz"
+  if [[ -n "${SOURCE_KIT:-}" ]]; then
+    cp "$SOURCE_KIT" "$kit.tar.gz"
+  else
+    curl -fLsS "$base/$kit.tar.gz" -o "$kit.tar.gz"
+  fi
   echo "9934812fc7e09aceb0f2cb81bd54c5e1cf55d49b47eff0d1996f91cb02b1fc17  $kit.tar.gz" | sha256sum -c -
   tar -xzf "$kit.tar.gz"
   (cd "$kit" && sha256sum -c SHA256SUMS)
   cp "$kit/APPIMAGE-NOTICES.txt" .
   tar -xOf "$kit/sources/type2-runtime-$rev.tar.gz" "type2-runtime-$rev/LICENSE" > LICENSE
-  curl -fLsS "$base/OpenMeister40-1.0.0-beta.3-Linux-$label.AppImage" -o previous
-  head -c "$size" previous > runtime
+  if [[ -n "${APPIMAGE_RUNTIME:-}" ]]; then
+    cp "$APPIMAGE_RUNTIME" runtime
+  else
+    curl -fLsS "$base/OpenMeister40-1.0.0-beta.4-Linux-$label.AppImage" -o reference
+    head -c "$size" reference > runtime
+  fi
   cp "$FLUTTER_ROOT/bin/cache/artifacts/material_fonts/MaterialIcons_LICENSE.txt" .
 )
 cp "$tools/MaterialIcons_NOTICE.txt" "$MATERIAL_NOTICES/"

@@ -3,8 +3,8 @@ description: Independent editor for the GrandMeister Deluxe 40
 publish_to: none
 # For the next beta, edit only beta.N and run python3 -B tool/app_version.py --write.
 # The numeric Flutter suffix mirrors N. See docs/versioning.md.
-version: 1.0.0+3
-openmeister_prerelease: beta.3
+version: 1.0.0+4
+openmeister_prerelease: beta.4
 environment:
   sdk: ^3.14.4
 dependencies:

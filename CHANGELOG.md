@@ -1,12 +1,13 @@
 # Changelog
 
-## Unreleased
+## 1.0.0-beta.4
 
-Added desktop packaging tools and installation instructions. The editor code is unchanged.
+- First [desktop downloads](https://github.com/OpenHKAmps/OpenMeister40/releases/tag/v1.0.0-beta.4) for macOS and Linux. The macOS ZIP is universal, ad hoc signed and not notarized. Linux packages include AppImage and Debian builds for x86-64 and ARM64. The [tagged source](https://github.com/OpenHKAmps/OpenMeister40/tree/v1.0.0-beta.4) includes the packaging tools.
+- The background MIDI check runs every five seconds without flashing a busy indicator or interrupting controls. Foreground reads show progress while keeping the panel at its normal size.
+
+See [installation](README.md#install) and [package checks](docs/verification.md#desktop-package-checks).
 
 ## 1.0.0-beta.3
-
-[Desktop downloads](https://github.com/OpenHKAmps/OpenMeister40/releases/tag/v1.0.0-beta.3) include an ad hoc signed universal macOS ZIP and Linux AppImage and Debian packages for x86-64 and ARM64. See [installation](README.md#install) and [test coverage](docs/verification.md#desktop-package-checks).
 
 This beta includes source code and the [web editor](https://openhkamps.github.io/OpenMeister40/). Settings and the license page show the same [public version](docs/versioning.md).
 

@@ -29,13 +29,13 @@ When the base version changes, edit the three numbers before `+` in `version`. O
 
 ### Where the version goes
 
-| Destination | Example | How it updates |
+| Destination | Example for the first desktop beta | How it updates |
 | --- | --- | --- |
-| Settings and licenses | `1.0.0-beta.1` | Both read the generated Dart label |
-| macOS, iOS and Android | `1.0.0+1` | Flutter maps the beta number to the [Apple](https://docs.flutter.dev/deployment/ios) and [Android](https://docs.flutter.dev/deployment/android) numeric fields |
-| Windows | File version `1.0.0.1` | [Flutter](https://docs.flutter.dev/deployment/windows) supplies the actual build values. The generator updates the resource defaults |
-| Linux AppImage, archive and Debian package | `1.0.0-beta.1`, `1.0.0~beta1-1` | Packaging reads the manifest. Debian’s [tilde](https://www.debian.org/doc/debian-policy/ch-controlfields.html#version) sorts the beta before stable |
-| Web | `1.0.0-beta.1` | The editor uses the same Dart label. Flutter generates numeric fields in `version.json` |
+| Settings and licenses | `1.0.0-beta.4` | Both read the generated Dart label |
+| macOS, iOS and Android | `1.0.0+4` | Flutter maps the beta number to the [Apple](https://docs.flutter.dev/deployment/ios) and [Android](https://docs.flutter.dev/deployment/android) numeric fields |
+| Windows | File version `1.0.0.4` | [Flutter](https://docs.flutter.dev/deployment/windows) supplies the actual build values. The generator updates the resource defaults |
+| Linux AppImage, archive and Debian package | `1.0.0-beta.4`, `1.0.0~beta4-1` | Packaging reads the manifest. Debian’s [tilde](https://www.debian.org/doc/debian-policy/ch-controlfields.html#version) sorts the beta before stable |
+| Web | `1.0.0-beta.4` | The editor uses the same Dart label. Flutter generates numeric fields in `version.json` |
 
 ## When only one platform changes
 
@@ -45,7 +45,7 @@ Record the platforms that actually shipped in the changelog. Point each download
 
 ## Checks for a future release
 
-Normal development builds and pull requests need no tag. When distribution is authorized, use a clean checkout at the exact tag for the public version, such as `v1.0.0-beta.1`. A tag always identifies one commit. Give changed code a new version.
+Normal development builds and pull requests need no tag. When distribution is authorized, use a clean checkout at the exact tag for the public version, such as `v1.0.0-beta.4`. A tag always identifies one commit. Give changed code a new version.
 
 - Run `python3 -B tool/release_check.py` before building. It rejects stale generated files, development labels, staged or unstaged changes, untracked files and missing or mismatched tags. Git-ignored build output is allowed.
 - Run the same check with a target and its existing output to verify the numeric version and build. For example, `python3 -B tool/release_check.py web build/web`. Use `--help` for all targets. Keep the JSON result, including the full commit ID, with private build records. The editor never displays that ID.

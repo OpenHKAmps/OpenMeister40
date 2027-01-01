@@ -6,7 +6,17 @@ Short commit IDs identify historical test builds. Some are no longer in the loca
 
 ## Desktop package checks
 
-[Beta 1.0.0-beta.3](https://github.com/OpenHKAmps/OpenMeister40/releases/tag/v1.0.0-beta.3) uses the unchanged application tag and Flutter 3.50.4. See [installation](../README.md#install) and [packaging](desktop-release.md). These tests did not contact an amp. See the separate wired Deluxe 40 results below.
+[Beta 1.0.0-beta.4](https://github.com/OpenHKAmps/OpenMeister40/releases/tag/v1.0.0-beta.4) is the first desktop download. The release notes give the checks and limits for the published binaries. See [installation](../README.md#install) and [packaging](desktop-release.md).
+
+### Connected editor checks
+
+The [compiled Chrome check](../tool/check_web_poll.cjs) uses synthetic Web MIDI ports. It reproduced the previous panel collapse and then passed in 1.0.0-beta.4. A Reverb drag crosses a deliberately delayed five-second settings reply. Global Settings remains usable through the next check. The page stays loaded and sends no MIDI writes.
+
+[Widget tests](../test/device_dialogs_test.dart) verify that a manual read keeps the panel at full size while showing progress. [Session tests](../test/wired_session_test.dart) exercise a simulated connection. The wired tests include a silent cable, Store expiry and recovery without replaying edits.
+
+### Earlier unpublished desktop candidates
+
+The following results apply only to local packages from [the 1.0.0-beta.3 source tag](https://github.com/OpenHKAmps/OpenMeister40/tree/v1.0.0-beta.3) using Flutter 3.50.4. Those desktop packages were never published. These package checks did not contact an amp. See the separate wired Deluxe 40 results below.
 
 - **Mac** — The extracted universal ZIP passed signature, architecture, metadata, notice and private-path checks. Isolated copies with a test app ID launched on Apple silicon and under Rosetta. Synthetic file imports and duplicate launches kept one instance. Physical Intel Macs, downloaded-file Gatekeeper behavior and notarization were not verified. The beta is ad hoc signed.
 - **Linux** — Each AppImage and Debian package was built twice from the same bundle on Ubuntu 24.04 with identical bytes. All eight combinations of format, architecture and Ubuntu 24.04 or Debian 13 passed launch, duplicate-window, synthetic file import and exit checks under Xvfb. Debian install, desktop associations and purge passed. The minimal images needed package documentation enabled. GTK logged accessibility warnings.
