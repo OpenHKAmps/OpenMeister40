@@ -80,6 +80,17 @@ Before sending, the app checks that a fresh configuration matches the initial se
 
 [Transport checks](../test/wired_identity_test.dart) and [dialog checks](../test/device_dialogs_test.dart) use synthetic replies. A change in speaker-jack status invalidates the previous wattage. Recall, nonzero Power Soak and Global Power Soak need a fresh panel and settings check. Losing the plug indication during a Global Power Soak change prevents a verified readback. A command already sent may have taken effect. Read the current tone and settings again before any further action. No automatic retry or rollback occurs.
 
+## Store and MIDI Learn in the official app
+
+[GM40Remote 1.1.1 (25022702)](research.md#installed-app-inspection) uses decimal field IDs inside SysEx command `04` hex. These findings come from static ARM64 inspection. Standard CC16 and CC80 use separate messages.
+
+- **Hold Store.** The AMP branch of `storeEditPreset` calls `sendStorePreset` (`0x10002e83c`) which constructs field 16 with value 127. The outgoing payload contains no slot address. In the opposite direction, the receive handler at `0x10002fc44` compares a Store report’s value with the edit preset number. A received slot number cannot be reused as an outgoing Store value.
+- **Tap Store.** The Store button sets the configuration’s MIDI Learn flag. The field 80 getter `midiCtrlMidiLearn` (`0x10001368c`) encodes off as 0 and on as 127. Its setter treats values above 126 as on. The settings report separately carries Learn in byte 2, bit 0. This is part of Store destination selection. It provides no evidence of assignable knob mappings.
+
+OpenMeister uses [incoming Store guards](../test/gm40_bank_interruption_test.dart) and conservatively treats field 80 or CC80 values of 64 and above as armed. Store uses addressed records (`40` hex) with explicit destinations and readback. Neither native field is enabled for output. The verified [128-slot restoration](verification.md#full-bank-restore) used addressed records. The physical GM40 logs reviewed here contain no single-parameter 16 or 80 exchange.
+
+To verify the distinction, capture tap, cancel and hold separately against an isolated simulated peer. Record both directions and check for Program Change and configuration messages. A hardware check would need a known expendable slot, a verified original bank and a full comparison after restoration. An armed amp can overwrite a slot on Program Change.
+
 ## Store and recovery boundaries
 
 A single Store saves a bypassed effect at zero because the preset has no independent on/off field. Enable Modulation, Delay or Reverb before saving to keep its level. Arming Store leaves the draft intact. Compare copies the saved tone and a raw restore keeps every original level.

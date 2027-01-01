@@ -36,6 +36,12 @@ To check this build locally, run `shasum -a 256 -c 25022702-SHA256SUMS` from the
 
 The import handler `GM40LibraryContainer.importURL:` at `0x10002253c` accepts both GM40Memory and GM36Memory. In this build, `otool -ov` shows GM36Memory and GM36Preset inheriting GM40Memory and GM40Preset with no instance methods of their own. The import handler appends a date on name collisions. OpenMeister [reviews the model change](libraries.md#grandmeister-36-import) and uses numbered copies. These are static findings. An official import and re-export remain unverified.
 
+### Program Change and the footswitch
+
+Static inspection shows that `GM40Access.sendPresetChange:` at `0x10002e714` passes the same slot to Program Change and the FSM single-parameter builder. The latter selects family member `00 05`, distinct from the GM40 editor’s `00 09` and amp’s `00 0A`. The companion message uses SysEx command `04`, field `5A` (decimal 90), with a zero high byte and a zero-based slot. MIDI CC90 is a separate message.
+
+[The independent Ctrlr editor](https://github.com/fredzo/Hughes-KettnerRemote/blob/e3cc8535f6580f92db546e56bc423d550449660d/Hughes%26KettnerRemote/lua/generateMidi.lua#L327-L345) sends this pair in that order and attributes the second message to the FSM. [Synthetic session tests](../test/session_test.dart) reproduce the earlier invalid-envelope error and check that a correctly framed echo for any of 128 slots is ignored, including during a pending Program Change. Malformed frames still fail validation. Whether an FSM-432 changes its display or echoes the message remains unverified. Do not infer a second recall from the pair.
+
 ### Editor behavior from this build
 
 | Method in `RemoteViewController` | Finding and implementation |
