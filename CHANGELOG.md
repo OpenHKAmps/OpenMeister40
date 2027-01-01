@@ -5,6 +5,7 @@
 These changes apply to the desktop and web editors built from source.
 
 - [Compare a single AMP preset](docs/editor.md#compare-presets) without losing edits, even when the current slot is unknown. Hold Compare to check all 128 slots.
+- Review [GM36 imports](docs/libraries.md#grandmeister-36-import) with the original and converted Power Soak levels side by side.
 - Fixed gray panels hiding expanded comparison values. Search by bank and letter, then select and copy the values.
 - [Read all 128 factory tones](docs/libraries.md#read-factory-presets) into a protected reference on a verified wired Deluxe 40.
 - Ignore validated FSM preset echoes without interrupting MIDI monitoring. Physical FSM-432 testing is pending.
