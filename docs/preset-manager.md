@@ -32,9 +32,9 @@ Tap **STORE**, use the arrows to preview a destination, then tap the displayed p
 
 1. In Library, open **Manage** on an editable memory. Use **Choose destination…** to switch to another editable memory or **Empty memory** to name a new blank draft. Existing drafts retain their own changes and undo histories. A dot in the destination menu marks unsaved work.
 2. Use **Choose source…** on the left. Drag a preset onto a destination row. On a touch screen, hold the row before dragging. A tap on the source followed by a tap on the destination also works. On narrow screens use the **Source** arrow to reach the other list.
-3. Change sources to combine presets from several libraries. The manager keeps the copies already staged. A copy replaces just the chosen slot. For an occupied slot, review the current and incoming names. Cancel keeps the source selected so you can choose another destination. Dragging within the destination moves an entry and shifts the intervening entries.
+3. Change sources to combine presets from several libraries. The manager keeps the copies already staged. A copy replaces just the chosen slot. Edits apply immediately to the draft. Insert and Duplicate shift rows down and remove the previous slot 128 from the draft. Dragging within the destination moves an entry and shifts the intervening entries.
 4. For distant slots, use the destination row menu's **Copy to…** or **Move to…**. Slot numbers run from 1 through 128. Search includes the number, preset name and artist credit.
-5. **Undo** reverses one operation in the visible destination. **Discard** abandons all pending drafts after confirmation. **Save** lists existing destinations before changing them. **Save As** (the disk and pencil button) creates a separate memory from the current destination, leaving its original intact. Other pending destinations are still included in that save.
+5. Before saving, use **Undo** to reverse one operation in the visible destination, including restoring a displaced slot 128. If Undo is hidden, select **Show library tools**. **Discard** abandons all pending drafts after confirmation. **Save** lists existing destinations before changing them. **Save As** (the disk and pencil button) creates a separate memory from the current destination, leaving its original intact. Other pending destinations are still included in that save.
 
 The source pane reads original presets from when the manager opened. If two drafts exchange presets, both copies preserve the original records, including their credits and archive precision. **Save As** carries over the destination’s active slot. Destination names may repeat. The confirmation identifies existing destinations by their one-based position as well as name. When leaving Manage, choose **Save** in that dialog to apply the listed updates immediately. If a save fails, the editor stays open.
 
@@ -54,7 +54,7 @@ For a full-resolution comparison of saved libraries, return to **Library** and c
 | Empty | Replace one entry with an empty preset without moving any other entries. |
 | Delete | Shift following entries up and append one empty entry. |
 
-Insertion asks before dropping an occupied last slot. Only an empty draft slot or an exact, unnamed and uncredited default skips the prompt. A fractional change can matter even when the display still reads **Empty preset**. The last row disables Duplicate and both Insert actions.
+The last row disables Duplicate and both Insert actions.
 
 ## Verification boundary
 

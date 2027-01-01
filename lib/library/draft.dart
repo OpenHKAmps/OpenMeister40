@@ -80,7 +80,7 @@ class LibraryEntry {
   String? get storedName => nameOverride ?? _originalName;
   String? get author => authorOverride ?? _originalAuthor;
 
-  /// A custom label or credit protects a placeholder from silent truncation.
+  /// A custom label or credit makes a placeholder a populated entry.
   /// A source preset can have a default name and still contain a tone.
   bool get isPlaceholder =>
       source == null && nameOverride == null && authorOverride == null;
@@ -163,7 +163,7 @@ class LibraryDraft {
     _apply((items) => items.insert(to, items.removeAt(from)));
   }
 
-  /// Callers must confirm truncating an occupied last slot first.
+  /// Undo restores the displaced last entry along with the original order.
   void insert(int index, LibraryEntry item) {
     RangeError.checkValidIndex(index, _entries);
     _apply((items) {

@@ -323,30 +323,8 @@ class _LibraryViewState extends State<LibraryView> {
     if (mounted) action();
   }
 
-  Future<void> _insert(int index, LibraryEntry item) async {
-    final last = _draft.entries.last;
-    if (!last.isVacant) {
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Shift presets down?'),
-          content: Text(
-            'This removes the last preset, “${last.label}”, from the draft.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Insert'),
-            ),
-          ],
-        ),
-      );
-      if (!mounted || confirmed != true) return;
-    }
+  // Draft edits can be undone, including the final slot displaced by insert.
+  void _insert(int index, LibraryEntry item) {
     setState(() => _draft.insert(index, item));
   }
 
@@ -376,34 +354,22 @@ class _LibraryViewState extends State<LibraryView> {
         if (action == _Action.move) {
           setState(() => _draft.move(index, to));
         } else {
-          await _copyInto(to, item);
+          _copyInto(to, item);
         }
       case _Action.duplicate:
         final title = item.storedName;
         final copy = title == null || title.trim().isEmpty
             ? item
             : item.renamed(generatedTitle(title, suffix: ' - Copy'));
-        await _insert(index + 1, copy);
+        _insert(index + 1, copy);
       case _Action.above:
-        await _insert(index, const LibraryEntry.empty());
+        _insert(index, const LibraryEntry.empty());
       case _Action.below:
-        await _insert(index + 1, const LibraryEntry.empty());
+        _insert(index + 1, const LibraryEntry.empty());
       case _Action.empty:
       case _Action.delete:
-        final deleting = action == _Action.delete;
-        final effect = deleting
-            ? 'The following presets will shift up.'
-            : 'This slot will become empty.';
-        if (!await _confirm(
-              '${action.label} preset ${index + 1}?',
-              '“${item.label}” will leave the draft. $effect',
-              action.label,
-            ) ||
-            !mounted) {
-          return;
-        }
         setState(() {
-          if (deleting) {
+          if (action == _Action.delete) {
             _draft.delete(index);
           } else {
             _draft.replace(index, const LibraryEntry.empty());
@@ -421,29 +387,14 @@ class _LibraryViewState extends State<LibraryView> {
     }
   }
 
-  Future<void> _copyInto(int index, LibraryEntry item) async {
-    final draft = _draft;
-    final old = draft.entries[index];
-    if (!old.isVacant) {
-      final replace = await _confirm(
-        'Replace preset ${index + 1}?',
-        'Replace “${old.label}” with “${item.label}” in this draft?',
-        'Replace',
-      );
-      if (!mounted ||
-          !replace ||
-          draft != _draft ||
-          draft.entries[index] != old) {
-        return;
-      }
-    }
+  void _copyInto(int index, LibraryEntry item) {
     setState(() {
-      draft.replace(index, item);
+      _draft.replace(index, item);
       _picked = null;
     });
   }
 
-  Future<void> _drop(int index, _Drag drag) async {
+  void _drop(int index, _Drag drag) {
     final from = drag.from;
     if (from == null) return _copyInto(index, drag.entry);
     setState(() {

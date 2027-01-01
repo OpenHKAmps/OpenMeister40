@@ -148,8 +148,8 @@ final _topics = [
   const GuideTopic(
     'Organize libraries and build a set',
     'OpenMeister · Library → Manage',
-    'Drag a source preset to a destination or tap the two slots in order. Confirm before replacing a populated slot. Drag within the destination to reorder presets. Choose Rename to edit the preset name, artist credit or both.\n\n'
-        'Undo affects the current destination. Save reviews existing destinations. Save As creates a separate copy of the current draft and includes other pending destinations. Discard abandons pending edits. A partially completed save can leave earlier destinations on disk.',
+    'Drag a source preset to a destination or tap the two slots in order. Drag within the destination to reorder presets. Choose Rename to edit the preset name, artist credit or both.\n\n'
+        'Edits apply immediately to the draft. Insert and Duplicate push slot 128 out of the list. Use Undo in the library tools before saving to reverse one edit at a time in the visible destination. Save reviews existing destinations. Save As creates a separate copy of the current draft and includes other pending destinations. Discard abandons pending edits. A partially completed save can leave earlier destinations on disk.',
   ),
   const GuideTopic(
     'Back up all 128 slots',
