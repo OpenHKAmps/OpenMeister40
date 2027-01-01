@@ -144,6 +144,55 @@ void expectSinglePrompt(String title, String action) {
 }
 
 void main() {
+  testWidgets(
+    'Simulator restores directly while copying to APP still needs approval',
+    (tester) async {
+      final dir = Directory.systemTemp.createTempSync('om40-simulator-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final catalog = Catalog(root: dir);
+      await tester.runAsync(catalog.open);
+      final driver = FakeMidiDriver();
+      addTearDown(driver.sources.close);
+      addTearDown(driver.setup.close);
+      final studio = Workstation(
+        catalog,
+        MidiTransport(driver: driver),
+        root: dir,
+      );
+      await tester.pumpWidget(MaterialApp(home: Remote(studio: studio)));
+      await tester.pumpAndSettle();
+
+      await tester.runAsync(() async {
+        await studio.switchConnection(true);
+        studio.edit(56, 90);
+        await studio.store(0);
+        await studio.backup();
+        await studio.switchConnection(true);
+      });
+      await tester.pumpAndSettle();
+      Future<void> act(EditorAction action) async {
+        tester.widget<AmpEditor>(find.byType(AmpEditor)).onAction(action);
+        await tester.pumpAndSettle();
+      }
+
+      expect(studio.previous, isNotNull);
+      await act(EditorAction.storeHold);
+      expect(find.text('Copy stored AMP tone to APP?'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      await act(EditorAction.compare);
+      await act(EditorAction.storeHold);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(studio.previous, isNull);
+      expect(studio.amp.bank[0]![56], 90);
+      expect(studio.amp.compare(studio.transferData), isNotEmpty);
+      await act(EditorAction.transfer);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(studio.amp.compare(studio.transferData), isEmpty);
+      expect(driver.writes, isEmpty);
+    },
+  );
+
   testWidgets('Empty MIDI discovery stays in the connection bar', (
     tester,
   ) async {

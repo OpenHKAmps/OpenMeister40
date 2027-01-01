@@ -168,7 +168,6 @@ void main() {
         ('emulate expression', 'Physical pedals remain untested'),
         ('emulate expression', 'Tapping Send 64'),
         ('store and copy presets', 'tap Store to overwrite that slot'),
-        ('transfer or restore a bank', 'before tapping Restore'),
         ('audition APP slot', 'can change sound and volume immediately'),
         (
           'amplifier setup and output power',
@@ -179,6 +178,13 @@ void main() {
         expect(find.byType(SelectableText), findsOneWidget, reason: search);
         expect(_body(tester), contains(fragment), reason: search);
       }
+      // Bank searches cover both the simulator and a physical transfer.
+      await _search(tester, 'transfer or restore a bank');
+      expect(find.textContaining('before tapping Restore'), findsOneWidget);
+      expect(
+        find.textContaining('replaces the simulator bank immediately'),
+        findsOneWidget,
+      );
       final live = <int>[];
       for (final parameter in parameters) {
         await _search(tester, 'cc${parameter.cc}');

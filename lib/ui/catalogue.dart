@@ -56,14 +56,19 @@ class _BankCatalogueState extends State<BankCatalogue> {
     }
   }
 
-  Future<void> _save(Memory memory, String digest) async {
+  Future<void> _save(
+    Memory memory,
+    String digest, {
+    bool unverified = false,
+  }) async {
     if (!mounted) return;
     if (widget.catalog.hasReference(digest)) {
       _notice('This reference is already in the Library.');
       return;
     }
     await widget.catalog.addReference(memory, digest);
-    _notice('Added ${memory.library.name} to the Library.');
+    final note = unverified ? ' Factory origin unverified.' : '';
+    _notice('Added ${memory.library.name} to the Library.$note');
   }
 
   Future<Uint8List?> _choose() async {
@@ -107,40 +112,7 @@ class _BankCatalogueState extends State<BankCatalogue> {
     } else {
       memory = Memory(TextBank.decode(bytes, name: name));
     }
-    if (!mounted) return;
-    final accepted = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Add factory reference?'),
-        scrollable: true,
-        content: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text('${memory.library.name} • 128 presets'),
-            const SizedBox(height: 12),
-            Text(
-              known
-                  ? 'Presets 1–90 match the names and tones in the official GM40Remote 1.1.1 tables. Those tables do not include presets 91–128.'
-                  : 'This file passed format checks. Its factory origin is unverified.',
-            ),
-            const SizedBox(height: 12),
-            SelectableText('SHA-256\n$digest'),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Add read-only'),
-          ),
-        ],
-      ),
-    );
-    if (accepted == true) await _save(memory, digest);
+    await _save(memory, digest, unverified: !known);
   });
 
   Future<void> _copy(String url) async {

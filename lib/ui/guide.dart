@@ -24,7 +24,7 @@ final _topics = [
     'Connect MIDI or try the simulator',
     'OpenMeister · Getting started',
     'Open Global Settings → Midi channel → MIDI connection. On compact screens, with enlarged text or while connected, choose MIDI connection directly in Global Settings.\n\n'
-        'To practice with a virtual amp, type simsim and press Enter in the MIDI connection dialog, outside any text field. Select Simulator to disconnect physical MIDI and try backup and restore with sample presets. Closing the dialog hides the shortcut again.',
+        'To practice with a virtual amp, type simsim and press Enter in the MIDI connection dialog, outside any text field. Select Simulator to disconnect physical MIDI and try backup and restore with sample presets. Transfer replaces the simulator bank immediately. Use Compare first to inspect differences. Closing the dialog hides the shortcut again.',
   ),
   const GuideTopic(
     'Monitor a wired amplifier',
@@ -167,7 +167,7 @@ final _topics = [
     'Compare a preset or bank',
     'OpenMeister · Compare',
     'Tap Compare to see stored values. Orange rings identify differences. Tap again to return to the edit. Hold Compare to review differences across all 128 slots without writing.\n\n'
-        'If the AMP slot differs from a previous backup for this connection, Compare can show the earlier tone. Holding Store with comparison off offers to copy the stored AMP tone to APP. With comparison on, the simulator and verified wired routes offer a restore review. Check the direction and destination before confirming.',
+        'If the AMP slot differs from a previous backup for this connection, Compare can show the earlier tone. Holding Store with comparison off offers to copy the stored AMP tone to APP. With comparison on, holding Store restores the previous slot immediately in Simulator. A physical restore requires review.',
   ),
   const GuideTopic(
     'Preview, recall and audition',

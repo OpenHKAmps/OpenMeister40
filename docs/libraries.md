@@ -115,7 +115,7 @@ method successfully fetched and decoded all 13 pinned files. The HTTP
 client is Dart's BSD-licensed `http` 1.7.0. No network call is needed
 to run `flutter test test/catalogue_test.dart`.
 
-For a local factory bank, expand **Factory presets** and select **Choose bank**. The
+For a local factory bank, expand **Factory presets** and select **Choose bank**. The catalogue adds a valid file immediately as a read-only reference and flags unverified sources. The
 [2017 manufacturer guide](https://hughes-and-kettner.com/?jet_download=14a4b07fcb863dea805c3660e3bff70d7e5f28c9)
 is a PDF of panel images (SHA-256
 `238e4e4d700e8687c2bdcfe42733c22aaac530358e3b14c8448a701a0d42bfa7`).

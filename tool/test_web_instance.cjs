@@ -146,6 +146,17 @@ async function checkLibraryDownload(page) {
   assert.equal(raw.suggestedFilename(), 'RoundTrip.syx');
   assert.deepEqual(fs.readFileSync(await raw.path()), report);
   console.log('Library downloaded a two-memory ZIP and an exact 4,108-byte SysEx report.');
+
+  await control('Preset catalogue').click();
+  await page.getByRole('button', { name: /Factory presets/ }).click();
+  const [reference] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    control('Choose bank').click(),
+  ]);
+  await reference.setFiles({ name: 'Reference.syx', mimeType: 'application/octet-stream', buffer: report });
+  await page.getByText(/Factory origin unverified/).first().waitFor();
+  assert.equal(await page.getByRole('dialog').count(), 0);
+  console.log('The catalogue added a local reference directly and reported its unverified origin.');
 }
 
 // Use an isolated profile and a local, self-contained Flutter build. Check the

@@ -884,53 +884,28 @@ class _RemoteState extends State<Remote> {
     }
     if (!amp.simulated) return _review(compareOnly: compareOnly);
     if (amp.reading) throw StateError('Wait for the current MIDI read.');
+    final source = studio.catalog.library;
+    final generation = amp.routeGeneration;
     await amp.requestBank();
     if (!mounted) return;
+    if (!amp.simulated ||
+        generation != amp.routeGeneration ||
+        !identical(source, studio.catalog.library)) {
+      throw StateError('Source or simulator changed. Try again.');
+    }
     if (amp.error != null) throw StateError(amp.error!);
     final dump = studio.transferData;
-    final comparison = BankComparison.frames(
-      amp.bankDump!,
-      dump,
-      target: studio.catalog.library.name,
-    );
-    if (compareOnly) return _showComparison(comparison);
-    final diff = amp.compare(dump);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        title: Text('${diff.length} of 128 slots differ'),
-        scrollable: true,
-        content: Text(
-          [
-            studio.catalog.library.name,
-            if (diff.isNotEmpty) diff.map((n) => n + 1).join(', '),
-          ].join('\n\n'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialog),
-            child: const Text('Close'),
-          ),
-          TextButton(
-            onPressed: () => _showComparison(comparison),
-            child: const Text('Review individual changes'),
-          ),
-          if (amp.simulated)
-            TextButton(
-              onPressed: () => Navigator.pop(dialog, true),
-              child: const Text('Restore simulator'),
-            ),
-        ],
-      ),
-    );
-    if (confirmed == true) {
-      amp.restore(dump);
-      if (amp.compare(dump).isNotEmpty) {
-        throw StateError('Simulator readback mismatch.');
-      }
-      if (!studio.hardware) studio.switchMemory();
-      _notice('Simulator restored and compared all 128 slots.');
+    if (compareOnly) {
+      return _showComparison(
+        BankComparison.frames(amp.bankDump!, dump, target: source.name),
+      );
     }
+    amp.restore(dump);
+    if (amp.compare(dump).isNotEmpty) {
+      throw StateError('Simulator readback mismatch.');
+    }
+    if (!studio.hardware) studio.switchMemory();
+    _notice('Simulator restored and compared all 128 slots.');
   }
 
   Future<void> _action(
@@ -1046,32 +1021,31 @@ class _RemoteState extends State<Remote> {
           final target = studio.slot;
           final mode = studio.comparing;
           final source = studio.previous;
-          final direction = mode
-              ? 'Restore previous backup to simulator'
-              : 'Copy stored AMP tone to APP';
           if (mode && !studio.amp.simulated) {
             return _review(destination: target);
           }
-          final ok = await showDialog<bool>(
-            context: context,
-            builder: (dialog) => AlertDialog(
-              title: Text('$direction?'),
-              content: Text(
-                'Slot ${target + 1} differs from the last backup for this route. Verify the amplifier and memory before continuing.',
+          if (!mode) {
+            final ok = await showDialog<bool>(
+              context: context,
+              builder: (dialog) => AlertDialog(
+                title: const Text('Copy stored AMP tone to APP?'),
+                content: Text(
+                  'Slot ${target + 1} differs from the last backup for this route. Verify the amplifier and memory before continuing.',
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(dialog),
+                    child: const Text('Cancel'),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.pop(dialog, true),
+                    child: const Text('Continue'),
+                  ),
+                ],
               ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(dialog),
-                  child: const Text('Cancel'),
-                ),
-                TextButton(
-                  onPressed: () => Navigator.pop(dialog, true),
-                  child: const Text('Continue'),
-                ),
-              ],
-            ),
-          );
-          if (ok != true) return;
+            );
+            if (!mounted || ok != true) return;
+          }
           if (target != studio.slot ||
               mode != studio.comparing ||
               source != studio.previous) {
