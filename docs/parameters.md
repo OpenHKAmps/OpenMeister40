@@ -22,7 +22,7 @@ Use [the Dart definition](../lib/amp/parameters.dart) for visible names and sele
 | 27 | Delay feedback | Repeat amount | 27 |
 | 28 | Delay level | Zero level implies off without switch evidence | 28 |
 | 29 | Reverb level | Zero level implies off without switch evidence | 29 |
-| 30 | Power Soak | Five sectors, subject to global override. Separate confirmation and readback | 30 |
+| 30 | Power Soak | Five sectors, subject to global override. One confirmation and readback | 30 |
 | 31 | Preamp channel | Four sectors | 31 |
 | 52, 53, 54 | Modulation, delay, reverb switches | Bypass separate from amount | — |
 | 55 | Serial effects loop | Switch | 55 |

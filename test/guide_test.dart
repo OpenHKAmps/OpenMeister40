@@ -90,7 +90,7 @@ void main() {
     await _search(tester, 'cc30');
     expect(_body(tester), contains('78–101  20 W\n102–127  40 W'));
     expect(_body(tester), contains('physical output'));
-    expect(_body(tester), contains('confirm POWER'));
+    expect(_body(tester), contains('tap Set power'));
     await _search(tester, 'CC12');
     expect(_body(tester), contains('32–63  Flanger'));
     expect(_body(tester), contains('CC 26'));
@@ -136,7 +136,10 @@ void main() {
     expect(_body(tester), contains('no automatic rollback'));
     await _search(tester, 'physical program change');
     expect(_body(tester), contains('armed amp'));
-    expect(_body(tester), contains('Review recall'));
+    expect(
+      _body(tester),
+      contains('tapping Recall 12 in the AMP slot 12 dialog'),
+    );
     expect(tester.takeException(), isNull);
   });
 
@@ -156,16 +159,18 @@ void main() {
         ('store and copy presets', 'edit a knob to cancel'),
         ('firmware 1.16', 'All 128 presets were changed and restored'),
         ('audition APP slot', 'refreshes settings first'),
-        (
-          'edit amplifier settings defaults',
-          'requires a confirmed speaker cabinet',
-        ),
+        ('edit amplifier settings defaults', 'tap Apply changes'),
         ('power soak mismatch', 'blocks the entire transfer'),
         ('cc9', '16-byte settings report'),
         ('cc9', 'stays local in APP'),
         ('cc7', 'even at 127'),
         ('cc20', 'even at 127'),
         ('emulate expression', 'Physical pedals remain untested'),
+        ('emulate expression', 'Tapping Send 64'),
+        ('store and copy presets', 'tap Store to overwrite that slot'),
+        ('transfer or restore a bank', 'before tapping Restore'),
+        ('audition APP slot', 'can change sound and volume immediately'),
+        ('amplifier setup and output power', 'Turn on or Turn off'),
       ]) {
         await _search(tester, search);
         expect(find.byType(SelectableText), findsOneWidget, reason: search);

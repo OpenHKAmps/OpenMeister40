@@ -8,9 +8,9 @@ The [codec](../lib/protocol/settings.dart) parses two layouts. One wired Deluxe 
 
 ### Wired MIDI beta
 
-Open **Global Settings → Edit amplifier settings → Review amp defaults**. The [official app](research.md#editor-behavior-from-this-build) selects channel 1 with Omni on, Global EQ off and Global Power Soak off. OpenMeister shows the current values and reviews one group at a time. Already matching groups are disabled. Each change uses its existing confirmation and readback. This preserves stored presets. **Reset APP defaults** only resets local options.
+Open **Global Settings → Edit amplifier settings → Review amp defaults**. The [official app](research.md#editor-behavior-from-this-build) selects channel 1 with Omni on, Global EQ off and Global Power Soak off. Selecting a routing or EQ default applies that group immediately. For Global Power Soak, confirm once with **Turn off**. Matching groups are disabled. The editor checks each change by reading settings back. This preserves stored presets. **Reset APP defaults** only resets local options.
 
-The APP channel and Omni controls configure local MIDI handling. **Edit amplifier settings** is separate. The [physical setup permit](../lib/midi/guarded_write.dart) allows either a routing edit or one global mode change. The route must meet the [session requirements](session.md#modes-and-safety). A current four-byte configuration must agree with the mute indication. Routing edits change byte 0. A mode edit changes only bit 2 or bit 5 of byte 2. Both preserve byte 1 and send zero in byte 3. The Power Soak mode requires a positive speaker flag and explicit cabinet confirmation. The flag only indicates a plug at the amplifier. A [CC30 output level change](device-controls.md#recall-and-power-soak) has its own review. Codec support for an offline edit does not grant transport permission.
+The APP channel and Omni controls configure local MIDI handling. **Edit amplifier settings** is separate. The [physical setup permit](../lib/midi/guarded_write.dart) allows either a routing edit or one global mode change. The route must meet the [session requirements](session.md#modes-and-safety). A current four-byte configuration must agree with the mute indication. Routing edits change byte 0. A mode edit changes only bit 2 or bit 5 of byte 2. Both preserve byte 1 and send zero in byte 3. For routing, choose **Apply changes**. Global EQ applies immediately. Global Power Soak requires a positive speaker flag. Check the cabinet before choosing **Turn on** or **Turn off**. The flag only indicates a plug at the amplifier. A [CC30 output level change](device-controls.md#recall-and-power-soak) has its own review. Codec support for an offline edit does not grant transport permission.
 
 Matching background replies leave an open review valid. If the settings bytes, connection or verified identity change, the editor rejects the stale review. Read the settings again before retrying.
 
@@ -61,8 +61,8 @@ All numbers in the mask column are hexadecimal.
 | 16 | 0 | 10 | Omni enabled when set |
 | 16 | 1 | 0F | Global mute 01, modulation bypass 02, delay bypass 04, reverb bypass 08. Preserve all four |
 | 16 | 2 | 01 | MIDI Learn. Preserve |
-| 16 | 2 | 04 | Candidate global power EQ enabled when set. Separate review |
-| 16 | 2 | 20 | Candidate global Power Soak enabled when set. Separate review and cabinet confirmation |
+| 16 | 2 | 04 | Candidate global power EQ enabled when set. Direct switch |
+| 16 | 2 | 20 | Candidate global Power Soak enabled when set. One confirmation after checking the cabinet |
 | 16 | 3 | 07 | Candidate speaker jack, modified and FX Access flags. Report only. Write zero |
 | 14 | 0 | 01, 02 | Global Power Soak and power EQ respectively. Zero means global. No channel or Omni |
 | 14 | 1 | 0F | Global, delay, reverb and modulation mute bits. Preserve all four |
@@ -93,7 +93,7 @@ The codec has no bulk reset command. OpenMeister never pairs a setup change
 with a power-level command. In particular, fredzo’s settings handler may send
 parameter 30 after its configuration command. That additional action can
 change output power and is deliberately excluded. Enabling a global mode
-can itself affect playback. Physical changes require explicit authorization.
+can itself affect playback.
 
 ## Evidence retention
 

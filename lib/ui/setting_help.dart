@@ -12,11 +12,11 @@ enum SettingHelp {
   ),
   ampOmni(
     'AMP Omni mode',
-    'On lets the amplifier receive controls on all 16 channels. Off limits it to the amp’s selected channel. Use Off to keep other instruments on the same MIDI connection from controlling the amp. Changes require review.',
+    'On lets the amplifier receive controls on all 16 channels. Off limits it to the amp’s selected channel. Use Off to keep other instruments on the same MIDI connection from controlling the amp. Tap Apply changes to send the new routing.',
   ),
   ampChannel(
     'AMP MIDI channel',
-    'This is the amplifier’s channel. With AMP Omni off, send controls on this channel. Changing it can interrupt communication. Match the APP channel after confirming a change.',
+    'This is the amplifier’s channel. With AMP Omni off, send controls on this channel. Changing it can interrupt communication. Check the channel before tapping Apply changes.',
   ),
   live(
     'Live edits',
@@ -32,11 +32,11 @@ enum SettingHelp {
   ),
   eq(
     'Global power amp EQ',
-    'Keep Presence and Resonance the same when switching presets. Off uses the values saved in each preset. On a verified wired connection, tap the switch to review a change.',
+    'Keep Presence and Resonance the same when switching presets. Off uses the values saved in each preset. On a verified wired connection, tapping this switch changes the amp directly.',
   ),
   soak(
     'Global power soak',
-    'Use one output power setting across presets. Off uses each preset’s power setting. Changing this mode can enable speaker output. Keep Speaker Off without a cabinet. Recheck reads the amp’s settings. The amp detects a plug at its speaker output. It cannot tell whether the other end is connected to a suitable cabinet.',
+    'Use one output power setting across presets. Off uses each preset’s power setting. Changing this mode can enable speaker output. Keep Speaker Off without a cabinet. Check the cabinet before tapping Turn on or Turn off. Recheck reads the amp’s settings. The amp detects a plug at its speaker output. It cannot tell whether the other end is connected to a suitable cabinet.',
   ),
   connection(
     'MIDI connection',

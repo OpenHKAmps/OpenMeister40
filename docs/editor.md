@@ -35,7 +35,7 @@ With a known slot, **BANK** stages the same letter in a different bank. The lowe
 
 In a writable APP library, hold **Store** for three seconds to overwrite the current slot. To choose another destination, tap **Store** once. This captures the source tone and turns off Live. Switch between APP and AMP if copying across memories. Use the arrows to stage a destination. The picker opens at the staged slot. Choose A–D, a list entry or the displayed preset number to submit it. Tap Store again to cancel. A new knob edit also cancels the staged copy.
 
-Physical Store requires a separate review and typed confirmation. If the AMP slot differs from a previous backup, holding Store can offer to copy the stored AMP tone to APP or, in Compare, review restoring the previous tone. Check the direction and destination before approving. See [session](session.md).
+For physical Store, check the destination after two matching bank reads and choose **Store** once. If the AMP slot differs from a previous backup, holding Store can offer to copy the stored AMP tone to APP or, in Compare, review restoring the previous tone. Check the direction and destination before approving. See [session](session.md).
 
 ## Implementation
 

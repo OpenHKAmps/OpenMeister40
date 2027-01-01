@@ -91,13 +91,13 @@ For Android or iOS development, configure the platform SDK, start a simulator or
 
 ## Connect an amplifier
 
-Start with the [MIDI setup guide](docs/midi.md). Connecting can send read requests. Leave Live off, avoid Global Mute and decline other changes to monitor only. Live edits can change volume. Keep a verified backup before making changes.
+Start with the [MIDI setup guide](docs/midi.md). Connecting can send read requests. To monitor only, leave Live off and avoid mute, pedals, settings changes and other commands. Live edits can change volume. Keep a verified backup before making changes.
 
 - The shared editor offers 21 Live controls on a confirmed Deluxe 40 using a single eligible two-way MIDI interface. [Global Mute](docs/device-controls.md#sound-and-settings) works with Live off. [Wired Live tests](docs/verification.md#wired-live-checks-in-macos-and-chrome) passed in the macOS debug app and local Chrome on one Mac. Physical Linux and Windows MIDI remain unverified.
 - Choose **Connect amp** above the editor on any platform. In Chrome, allow MIDI and SysEx access. Look for **Deluxe 40 connected** and the firmware version.
 - Split ports and recognized wireless links remain read-only. Browsers may label virtual or wireless ports as serial. Check the physical connection.
-- **Preview** stays local. [Recall and Power Soak](docs/device-controls.md#recall-and-power-soak) require a verified wired amp, current status, Store and MIDI Learn off, and typed confirmation. Recall and every nonzero wattage also require a positive speaker-jack signal and your confirmation of a suitable connected cabinet. The signal alone cannot verify a load.
-- [Global EQ and Global Power Soak](docs/device-controls.md#sound-and-settings) have separate reviews. Store and restore still block changes to Power Soak and reserved bits.
+- **Preview** stays local. [Recall and Power Soak](docs/device-controls.md#recall-and-power-soak) require a verified wired amp, current status, Store and MIDI Learn off, and one confirmation. Recall and every nonzero wattage also require a positive speaker-jack signal and a suitable connected cabinet. Check the cabinet yourself. The signal alone cannot verify a load.
+- [Global EQ](docs/device-controls.md#sound-and-settings) and Live audition act immediately. Global Power Soak, AMP Store and restore each ask once. Transfers still block changes to Power Soak and reserved bits.
 
 One wired Deluxe 40 passed a [full 128-preset restore](docs/verification.md#full-bank-restore). Two final reads matched the original bank byte for byte. Recovery after an interruption and re-import into the official iPad app remain unverified.
 

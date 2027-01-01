@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../amp/parameters.dart';
 import '../session/amp_session.dart';
 
-/// Shared reminder for staged positions and final AMP confirmation.
+/// Explain the limits of a staged pedal command before sending it.
 const pedalWarning =
     'Even at 127, Gain or Volume may differ from the starting level. '
     'Exact position readback is unavailable.';
@@ -74,11 +74,11 @@ class _PedalPanelState extends State<PedalPanel> {
                             cc: cc,
                             value: targets[cc]!,
                           )),
-                    child: Text('Review ${targets[cc] ?? "position"}'),
+                    child: Text('Send ${targets[cc] ?? "position"}'),
                   ),
               ],
               if (!amp.simulated && widget.allowSend && !amp.panelCurrent)
-                const Text('Read current tone to enable review.'),
+                const Text('Read current tone to enable sending.'),
               if (amp.simulated)
                 const Text(
                   'Pedal positions are separate from stored Gain and Volume.',

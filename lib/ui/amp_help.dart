@@ -33,11 +33,11 @@ class AmpHelp extends StatelessWidget {
   Widget build(BuildContext context) {
     final tips = [
       'Back up the selected AMP or APP memory to the library.',
-      copy?.transfer ?? 'Compare the complete APP bank with AMP. Physical restore backs up the bank, lists changed slots and requires typed confirmation before overwriting them.',
+      copy?.transfer ?? 'Compare the complete APP bank with AMP. The editor backs up AMP after two matching reads. Check the changed slots, then tap Restore to overwrite them.',
       'Tap either display to select a preset. In a writable APP library, hold a display for three seconds to edit the name or author. Press Return to save. Names stay in the app. Moving presets on the amp while disconnected can leave names out of date.',
       copy?.memory ?? 'Choose AMP to view the current amplifier settings or APP to edit a sound in the library. Select Global Settings to connect a device or audition an APP sound without storing it.',
       'Tap twice to set the delay interval, or tap the red BPM display to enter beats per minute. With Show Values active, the Time knob reads milliseconds.',
-      copy?.store ?? 'Hold STORE for three seconds to save the current slot. Tap STORE once to copy elsewhere. This turns off Live edits. Choose APP or AMP, then select a bank and A, B, C or D. You can also choose a slot from the list or tap the preset number after browsing. Tap STORE again or move a knob to cancel.\n\nPhysical Store requires a verified backup and typed confirmation.',
+      copy?.store ?? 'Hold STORE for three seconds to save the current slot. Tap STORE once to copy elsewhere. This turns off Live edits. Choose APP or AMP, then select a bank and A, B, C or D. You can also choose a slot from the list or tap the preset number after browsing. Tap STORE again or move a knob to cancel.\n\nFor a physical write, check the destination after the backup and tap Store to overwrite that slot.',
       copy?.compare ?? 'Tap COMPARE to switch between an edited sound and the saved version. Orange rings mark the controls that differ. Tap again to return to your edit.\n\nIf a slot in AMP has changed since the previous backup for this connection, COMPARE shows the earlier sound. Hold STORE for three seconds with comparison off to copy the stored AMP tone to APP. With comparison on, you can review restoration of the previous sound to AMP. Check the slot and direction before confirming.\n\nHold COMPARE to review differences across the entire bank.',
       'A lit jack means no plug at the amp. Check the cabinet end yourself before using Power Soak.',
       'Show knob values as percentages, except delay time in milliseconds.',

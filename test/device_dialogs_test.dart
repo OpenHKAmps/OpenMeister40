@@ -57,7 +57,7 @@ class _WiredFixture extends FakeMidiDriver {
   ];
 }
 
-/// Fake wired peer for reviews. Keep its mute, reserved and status bytes
+/// Fake wired peer for settings. Keep its mute, reserved and status bytes
 /// independent of the editor so accidental setup changes are observable.
 class _SettingsPeer extends _WiredFixture {
   _SettingsPeer(this.tester, this.config) {
@@ -65,6 +65,9 @@ class _SettingsPeer extends _WiredFixture {
     onWrite = (bytes) {
       void respond(List<int> data) => sources.add((id: 'A', bytes: data));
       if (GmIdentity.isRequest(bytes)) return respond(_WiredFixture.identity);
+      if (bytes.first == 0xb0 && (bytes[1] == 7 || bytes[1] == 20)) {
+        return; // Pedal sends do not guarantee a reply.
+      }
       final frame = GmSysex.decode(bytes);
       commands.add(frame.command);
       if (frame.command == 0x50) {
@@ -129,6 +132,15 @@ class _SettingsPeer extends _WiredFixture {
         .onAction(EditorAction.settings);
     await tester.pumpAndSettle();
   }
+}
+
+void expectSinglePrompt(String title, String action) {
+  expect(find.byType(AlertDialog), findsOneWidget);
+  expect(find.text(title), findsOneWidget);
+  expect(find.text(action), findsOneWidget);
+  expect(find.text('Cancel'), findsOneWidget);
+  expect(find.byType(EditableText), findsNothing);
+  expect(find.byType(Checkbox), findsNothing);
 }
 
 void main() {
@@ -496,18 +508,18 @@ void main() {
           for (final name in ['Global power amp EQ', 'Global power soak']) {
             expect(find.widgetWithText(SwitchListTile, name), findsNothing);
           }
-          final review = find.widgetWithText(TextButton, 'Review changes');
-          expect(tester.widget<TextButton>(review).onPressed, isNull);
-          await press('Omni mode');
-          await press('Review changes');
-          expect(find.text('Confirm SETTINGS'), findsOneWidget);
-          expect(
-            find.textContaining('Global EQ and Power Soak stay unchanged'),
-            findsOneWidget,
+          final apply = find.ancestor(
+            of: find.text('Apply changes'),
+            matching: find.bySubtype<ButtonStyleButton>(),
           );
+          expect(tester.widget<ButtonStyleButton>(apply).onPressed, isNull);
+          await press('Omni mode');
+          expect(tester.widget<ButtonStyleButton>(apply).onPressed, isNotNull);
+          expect(find.byType(EditableText), findsNothing);
           expect(find.byType(Checkbox), findsNothing);
           await press('Cancel');
           expect(studio.amp.omni, isFalse);
+          expect(studio.amp.config?.omni, isFalse);
           await action(EditorAction.settings);
           // APP Omni changes incoming filtering only. It cannot make the
           // amplifier listen to a different outgoing channel.
@@ -533,10 +545,7 @@ void main() {
           await press('Live edits');
           expect(studio.amp.live, isTrue);
           expect(find.text('Firmware 1.16 · Live'), findsOneWidget);
-          await press('Audition APP slot 1');
-          expect(find.text('Audition the APP tone?'), findsOneWidget);
-          await press('Cancel');
-          await action(EditorAction.settings);
+          expect(find.text('Audition APP slot 1'), findsOneWidget);
           await press('Live edits');
           expect(studio.amp.live, isFalse);
         } else {
@@ -752,7 +761,7 @@ void main() {
   );
 
   testWidgets(
-    'Amp defaults review separates routing, EQ and locked speaker output',
+    'Amp defaults apply routing or EQ directly and keep speaker output locked',
     (tester) async {
       final peer = _SettingsPeer(tester, [3, 6, 36, 0]);
       await peer.mountEditor();
@@ -776,9 +785,6 @@ void main() {
         isFalse,
       );
       await press('Back');
-      await press('Review amp defaults');
-      await press('Global EQ off');
-      expect(find.text('Confirm EQ'), findsOneWidget);
       await press('Cancel');
       expect(peer.sent, isNull);
 
@@ -790,12 +796,7 @@ void main() {
 
       await settings();
       await press('Channel 1 · Omni on');
-      expect(find.text('Confirm SETTINGS'), findsOneWidget);
-      expect(find.byType(Checkbox), findsNothing);
-      expect(peer.sent, isNull);
-      await tester.enterText(find.byType(TextField), 'SETTINGS');
-      await tester.pumpAndSettle();
-      await press('Send to AMP');
+      expect(find.byType(AlertDialog), findsNothing);
       expect(peer.sent, [16, 6, 36, 0]);
       expect(studio.amp.config?.bytes, [16, 6, 36, 0]);
       expect(studio.amp.channel, 1);
@@ -810,9 +811,7 @@ void main() {
         isNull,
       );
       await press('Global EQ off');
-      await tester.enterText(find.byType(TextField), 'EQ');
-      await tester.pumpAndSettle();
-      await press('Send to AMP');
+      expect(find.byType(AlertDialog), findsNothing);
       expect(peer.sent, [16, 6, 32, 0]);
       expect(peer.commands.where((c) => c == 0x50), hasLength(2));
       expect(studio.amp.config?.globalSoak, isTrue);
@@ -822,7 +821,7 @@ void main() {
   );
 
   testWidgets(
-    'Settings review accepts matching heartbeats but rejects changed bytes or a new route',
+    'Cancel preserves Live and undo, Apply rejects changed bytes or a new route',
     (tester) async {
       final driver = _WiredFixture();
       final model = SimulatedAmp();
@@ -878,8 +877,6 @@ void main() {
       ]);
       expect(studio.amp.config, same(baseline));
       expect(studio.amp.config!.bytes, baselineBytes);
-      await press('Review changes');
-      expect(find.text('Confirm SETTINGS'), findsOneWidget);
       await press('Cancel');
       expect(studio.amp.live, isTrue);
       expect(studio.amp.toneRevert, isNotNull);
@@ -888,8 +885,8 @@ void main() {
       await editOmni();
       // Change only the modified bit. Jack changes have their own recheck.
       driver.sources.add((id: 'A', bytes: GmSysex.reportConfig([0, 0, 0, 2])));
-      await press('Review changes');
-      expect(find.text('Confirm SETTINGS'), findsNothing);
+      await press('Apply changes');
+      expect(find.byType(AlertDialog), findsNothing);
       expect(find.textContaining('Settings changed'), findsOneWidget);
 
       await editOmni();
@@ -897,8 +894,8 @@ void main() {
       await midi.connect('A', 'A');
       await tester.pumpAndSettle();
       expect(studio.amp.config!.bytes, baselineBytes);
-      await press('Review changes');
-      expect(find.text('Confirm SETTINGS'), findsNothing);
+      await press('Apply changes');
+      expect(find.byType(AlertDialog), findsNothing);
       expect(
         driver.writes.every(
           (write) =>
@@ -914,118 +911,174 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.macOS),
   );
 
-  testWidgets(
-    'Wired Omni, EQ and Soak changes require separate reviews and readbacks',
-    (tester) async {
-      final config = [0, 6, 36, 1];
-      final peer = _SettingsPeer(tester, config);
-      await peer.mountEditor();
-      final studio = peer.studio;
-      final midi = peer.midi;
-      final press = peer.press;
-      final settings = peer.settings;
-      final commands = peer.commands;
-      await settings();
-      await press('Edit amplifier settings');
-      await press('Omni mode');
-      await press('Review changes');
-      expect(commands, [0, 0x10, 0x10]);
-      await tester.enterText(find.byType(TextField), 'SETTINGS');
-      await tester.pumpAndSettle();
-      await press('Send to AMP');
-      expect(peer.sent, [16, 6, 36, 0]);
-      expect(commands, [
-        0,
-        0x10,
-        0x10,
-        0x10,
-        0x50,
-        0x10,
-      ], reason: studio.amp.error);
-      expect(studio.amp.omni, isTrue);
-      expect(studio.amp.config?.bytes, [16, 6, 36, 1]);
-      expect(find.text('AMP readback matched SETTINGS.'), findsOneWidget);
+  for (final changed in [false, true]) {
+    testWidgets(
+      'Apply waits for a settings heartbeat and checks its bytes (changed=$changed)',
+      (tester) async {
+        final peer = _SettingsPeer(tester, [0, 0, 0, 0]);
+        await peer.mountEditor();
+        await peer.settings();
+        await peer.press('Edit amplifier settings');
+        await peer.press('Omni mode');
+        final apply = find.text('Apply changes');
+        await tester.ensureVisible(apply);
+        await tester.pumpAndSettle();
+        await peer.holdHealthCheck();
+        await tester.tap(apply);
+        await tester.pump();
+        expect(peer.sent, isNull);
+        expect(peer.commands, [0x10]);
+        peer.delaySettings = false;
+        if (changed) peer.config[3] = 2;
+        peer.replySettings();
+        await tester.pumpAndSettle();
+        expect(find.byType(AlertDialog), findsNothing);
+        if (changed) {
+          expect(peer.commands, [0x10]);
+          expect(peer.sent, isNull);
+          expect(peer.studio.amp.config?.omni, isFalse);
+        } else {
+          expect(peer.commands, [0x10, 0x10, 0x50, 0x10]);
+          expect(peer.sent, [16, 0, 0, 0]);
+          expect(peer.studio.amp.config?.omni, isTrue);
+        }
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
 
-      // Without a speaker indication the mode is blocked even below the UI.
-      config[3] = 0;
-      await studio.amp.requestConfig();
-      expect(studio.amp.panelCurrent, isFalse);
-      await tester.pump(const Duration(milliseconds: 220));
+  testWidgets('Send uses the staged pedal value once without a second prompt', (
+    tester,
+  ) async {
+    final peer = _SettingsPeer(tester, [0, 0, 0, 0]);
+    await peer.mountEditor(size: const Size(1024, 980));
+    for (final (index, cc) in [7, 20].indexed) {
+      await peer.settings();
+      await peer.press('Expression pedals');
+      final slider = find.byType(Slider).at(index);
+      final before = peer.writes.length;
+      await tester.tap(slider);
       await tester.pumpAndSettle();
-      expect(studio.amp.panelCurrent, isTrue);
-      await settings();
-      expect(
-        find.textContaining('No speaker cable detected at the amp'),
-        findsOneWidget,
-      );
-      expect(
-        tester
-            .widget<SwitchListTile>(
-              find.widgetWithText(SwitchListTile, 'Global power soak'),
-            )
-            .onChanged,
-        isNull,
-      );
-      final soak = studio.amp.prepareSettings(globalSoak: false);
-      expect(() => midi.prepareWrite([soak.message]), throwsStateError);
-      final mixed = studio.amp.prepareSettings(globalEq: false, omni: false);
-      expect(() => midi.prepareWrite([mixed.message]), throwsStateError);
-      await press('Global power amp EQ');
-      expect(find.text('Confirm EQ'), findsOneWidget);
-      expect(find.byType(Checkbox), findsNothing);
-      await press('Cancel');
-      expect(peer.commands.where((c) => c == 0x50), hasLength(1));
-      await settings();
-      await press('Global power amp EQ');
-      await tester.enterText(find.byType(TextField), 'EQ');
-      await tester.pumpAndSettle();
-      await press('Send to AMP');
-      expect(peer.sent, [16, 6, 32, 0]);
-      expect(studio.amp.config?.globalEq, isFalse);
-      expect(studio.amp.config?.globalSoak, isTrue);
+      final value = tester.widget<Slider>(slider).value.round();
+      expect(value, greaterThan(0));
+      expect(peer.writes, hasLength(before));
+      await peer.press('Send $value');
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(peer.writes.skip(before).map((w) => w.bytes), [
+        [0xb0, cc, value],
+      ]);
+      expect(peer.studio.amp.pedalInput(cc), isNull);
+    }
+    await tester.pumpWidget(const SizedBox());
+  });
 
-      await settings();
-      final beforeCheck = commands.length;
-      config[3] = 1;
-      await press('Recheck speaker jack');
-      await tester.pump(const Duration(milliseconds: 220));
-      await tester.pumpAndSettle();
-      expect(commands.skip(beforeCheck), [0x10, 0, 0x10]);
-      expect(
-        find.textContaining('Speaker cable detected at the amp'),
-        findsOneWidget,
-      );
-      // The cable indication can change between viewing and reviewing.
-      config[3] = 2; // Modified bit set, speaker plug bit clear.
-      await press('Global power soak');
-      expect(find.text('Confirm SOAK'), findsNothing);
-      await tester.pump(const Duration(milliseconds: 220));
-      await tester.pumpAndSettle();
-      expect(commands.skip(beforeCheck), [0x10, 0, 0x10, 0x10, 0, 0x10]);
-      expect(midi.allowsGlobalSoak, isFalse);
-      await settings();
-      config[3] = 1;
-      await press('Recheck speaker jack');
-      await tester.pump(const Duration(milliseconds: 220));
-      await tester.pumpAndSettle();
-      await press('Global power soak');
-      await tester.enterText(find.byType(TextField), 'SOAK');
-      await tester.pumpAndSettle();
-      final send = find.widgetWithText(TextButton, 'Send to AMP');
-      expect(tester.widget<TextButton>(send).onPressed, isNull);
-      await tester.ensureVisible(find.byType(Checkbox));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byType(Checkbox));
-      await tester.pumpAndSettle();
-      await press('Send to AMP');
-      expect(peer.sent, [16, 6, 0, 0]);
-      expect(studio.amp.config?.globalSoak, isFalse);
-      expect(midi.allowsPower, isTrue);
-      expect(midi.allowsPowerTransfer, isFalse);
-      await tester.pumpWidget(const SizedBox());
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
-  );
+  testWidgets('Omni and EQ apply directly, only Global Power Soak asks once', (
+    tester,
+  ) async {
+    final config = [0, 6, 36, 1];
+    final peer = _SettingsPeer(tester, config);
+    await peer.mountEditor();
+    final studio = peer.studio;
+    final midi = peer.midi;
+    final press = peer.press;
+    final settings = peer.settings;
+    final commands = peer.commands;
+    await settings();
+    await press('Edit amplifier settings');
+    await press('Omni mode');
+    expect(commands, [0, 0x10, 0x10]);
+    await press('Apply changes');
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(peer.sent, [16, 6, 36, 0]);
+    expect(commands, [
+      0,
+      0x10,
+      0x10,
+      0x10,
+      0x50,
+      0x10,
+    ], reason: studio.amp.error);
+    expect(studio.amp.omni, isTrue);
+    expect(studio.amp.config?.bytes, [16, 6, 36, 1]);
+    expect(find.text('AMP readback matched SETTINGS.'), findsOneWidget);
+
+    // Without a speaker indication the mode is blocked even below the UI.
+    config[3] = 0;
+    await studio.amp.requestConfig();
+    expect(studio.amp.panelCurrent, isFalse);
+    await tester.pump(const Duration(milliseconds: 220));
+    await tester.pumpAndSettle();
+    expect(studio.amp.panelCurrent, isTrue);
+    await settings();
+    expect(
+      find.textContaining('No speaker cable detected at the amp'),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<SwitchListTile>(
+            find.widgetWithText(SwitchListTile, 'Global power soak'),
+          )
+          .onChanged,
+      isNull,
+    );
+    final soak = studio.amp.prepareSettings(globalSoak: false);
+    expect(() => midi.prepareWrite([soak.message]), throwsStateError);
+    final mixed = studio.amp.prepareSettings(globalEq: false, omni: false);
+    expect(() => midi.prepareWrite([mixed.message]), throwsStateError);
+    expect(peer.commands.where((c) => c == 0x50), hasLength(1));
+    await press('Global power amp EQ');
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(peer.sent, [16, 6, 32, 0]);
+    expect(studio.amp.config?.globalEq, isFalse);
+    expect(studio.amp.config?.globalSoak, isTrue);
+
+    await settings();
+    final beforeCheck = commands.length;
+    config[3] = 1;
+    await press('Recheck speaker jack');
+    await tester.pump(const Duration(milliseconds: 220));
+    await tester.pumpAndSettle();
+    expect(commands.skip(beforeCheck), [0x10, 0, 0x10]);
+    expect(
+      find.textContaining('Speaker cable detected at the amp'),
+      findsOneWidget,
+    );
+    // The cable indication can change between viewing and reviewing.
+    config[3] = 2; // Modified bit set, speaker plug bit clear.
+    await press('Global power soak');
+    expect(find.text('Turn Global Power Soak off?'), findsNothing);
+    await tester.pump(const Duration(milliseconds: 220));
+    await tester.pumpAndSettle();
+    expect(commands.skip(beforeCheck), [0x10, 0, 0x10, 0x10, 0, 0x10]);
+    expect(midi.allowsGlobalSoak, isFalse);
+    await settings();
+    config[3] = 1;
+    await press('Recheck speaker jack');
+    await tester.pump(const Duration(milliseconds: 220));
+    await tester.pumpAndSettle();
+    await press('Global power soak');
+    expectSinglePrompt('Turn Global Power Soak off?', 'Turn off');
+    await press('Cancel');
+    expect(studio.amp.config?.globalSoak, isTrue);
+    expect(peer.commands.where((c) => c == 0x50), hasLength(2));
+    await settings();
+    await press('Global power soak');
+    expectSinglePrompt('Turn Global Power Soak off?', 'Turn off');
+    await press('Turn off');
+    expect(peer.sent, [16, 6, 0, 0]);
+    expect(studio.amp.config?.globalSoak, isFalse);
+    expect(midi.allowsPower, isTrue);
+    expect(midi.allowsPowerTransfer, isFalse);
+    await settings();
+    await press('Global power soak');
+    expectSinglePrompt('Turn Global Power Soak on?', 'Turn on');
+    await press('Turn on');
+    expect(peer.sent, [16, 6, 32, 0]);
+    expect(studio.amp.config?.globalSoak, isTrue);
+    expect(peer.commands.where((c) => c == 0x50), hasLength(4));
+    await tester.pumpWidget(const SizedBox());
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
   testWidgets(
     'Wired transfer blocks mixed power after backup and allows matching Store review',
@@ -1079,7 +1132,7 @@ void main() {
       await waitForReview(1);
       expect(find.text('Power Soak mismatch'), findsOneWidget);
       expect(find.textContaining('Check slot 8.'), findsOneWidget);
-      expect(find.text('Send to AMP'), findsNothing);
+      expect(find.text('Restore'), findsNothing);
       await tester.tap(find.text('Compare changes'));
       await tester.pumpAndSettle();
       final report = tester
@@ -1101,18 +1154,12 @@ void main() {
       editor().onSelect(7);
       await waitForReview(2);
       expect(find.text('Power Soak mismatch'), findsOneWidget);
-      expect(find.text('Send to AMP'), findsNothing);
+      expect(find.text('Store'), findsNothing);
       await tester.tap(find.text('Close'));
       await tester.pumpAndSettle();
       editor().onSelect(6);
       await waitForReview(3);
-      expect(find.text('Confirm STORE 7'), findsOneWidget);
-      expect(find.byType(Checkbox), findsNothing);
-      final send = find.widgetWithText(TextButton, 'Send to AMP');
-      expect(tester.widget<TextButton>(send).onPressed, isNull);
-      await tester.enterText(find.byType(TextField), 'STORE 7');
-      await tester.pumpAndSettle();
-      expect(tester.widget<TextButton>(send).onPressed, isNotNull);
+      expectSinglePrompt('Overwrite AMP slot 7?', 'Store');
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       // A backup from another AMP may differ only in an unknown field.
@@ -1129,8 +1176,27 @@ void main() {
       editor().onAction(EditorAction.transfer);
       await waitForReview(5);
       expect(find.text('Reserved data mismatch'), findsOneWidget);
-      expect(find.text('Send to AMP'), findsNothing);
+      expect(find.text('Restore'), findsNothing);
       await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      // A matching bank with two changed gains asks for exactly two slots.
+      final matching = bank.toList();
+      for (final i in [0, 127]) {
+        final tone = bank[i];
+        matching[i] = GmPreset.fromValues({
+          ...tone.values,
+          56: tone.values[56]! ^ 2,
+        }, base: tone);
+      }
+      await tester.runAsync(
+        () => catalog.add(fromDump(GmSysex.reportBank(matching), 'Two edits')),
+      );
+      studio.openLibrary();
+      await tester.pumpAndSettle();
+      editor().onAction(EditorAction.transfer);
+      await waitForReview(7);
+      expectSinglePrompt('Restore 2 AMP slots?', 'Restore');
+      await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       expect(
         driver.writes.every(
@@ -1294,7 +1360,7 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
-      expect(find.text('Review recall'), findsNothing);
+      expect(find.text('Recall 1'), findsNothing);
       expect(find.textContaining('Preview only'), findsOneWidget);
       await tester.tap(find.text('Preview'));
       await tester.pumpAndSettle();
@@ -1316,7 +1382,7 @@ void main() {
   );
 
   testWidgets(
-    'Wired output review separates Preview, Recall and Speaker Off from Store',
+    'Wired output uses one prompt for power or recall and rechecks the jack',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(1024, 748));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -1375,22 +1441,14 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      Future<void> confirm(String phrase) async {
-        await tester.enterText(find.byType(TextField), phrase);
-        await tester.pumpAndSettle();
-        final send = find.widgetWithText(TextButton, 'Send to AMP');
-        expect(tester.widget<TextButton>(send).onPressed, isNull);
-        final check = find.byType(Checkbox);
-        await tester.ensureVisible(check);
-        await tester.pumpAndSettle();
-        await tester.tap(check);
-        await tester.pumpAndSettle();
-        await press('Send to AMP');
+      Future<void> confirm(String action) async {
+        await press(action);
         for (var i = 0; i < 30 && studio.amp.busy; i++) {
           await tester.pump(const Duration(milliseconds: 100));
         }
         await tester.pumpAndSettle();
         expect(studio.amp.error, isNull);
+        expect(find.byType(AlertDialog), findsNothing);
       }
 
       expect(midi.allowsPowerTransfer, isFalse);
@@ -1402,27 +1460,27 @@ void main() {
       studio.edit(21, 45);
       await tester.pumpAndSettle();
       await press('5 W');
-      expect(find.textContaining('Set Power Soak to 5 W'), findsOneWidget);
+      expectSinglePrompt('Set Power Soak to 5 W?', 'Set power');
       await press('Cancel');
       expect(studio.amp.values[21], 45);
       expect(editor().onRevert, isNotNull);
       editor().onSelect(6);
       await tester.pumpAndSettle();
       expect(find.text('Preview'), findsOneWidget);
-      await press('Review recall');
-      expect(find.textContaining('bank 2C'), findsOneWidget);
+      expectSinglePrompt('AMP slot 7', 'Recall 7');
+      expect(find.textContaining('2C on MIDI channel 1'), findsOneWidget);
       await press('Cancel');
       expect(studio.amp.values[21], 45);
       expect(sent, isEmpty);
 
-      // The jack changed since the last report. Review must read it again.
+      // The jack changed since the last report. Read it again before asking.
       plugged = false;
       await press('5 W');
-      expect(find.text('Confirm POWER'), findsNothing);
+      expect(find.text('Set power'), findsNothing);
       expect(sent, isEmpty);
       editor().onSelect(6);
       await tester.pumpAndSettle();
-      expect(find.text('Review recall'), findsNothing);
+      expect(find.text('Recall 7'), findsNothing);
       await press('Cancel');
       expect(studio.amp.values[21], 45);
       expect(studio.amp.panelCurrent, isFalse);
@@ -1431,8 +1489,9 @@ void main() {
       await press('Set amplifier Power Soak');
       expect(find.widgetWithText(SimpleDialogOption, '5 W'), findsNothing);
       await press('Speaker Off');
+      expectSinglePrompt('Set Power Soak to Speaker Off?', 'Set power');
       expect(find.textContaining('independent of Global Mute'), findsOneWidget);
-      await confirm('POWER');
+      await confirm('Set power');
       expect(sent, [
         [0xb0, 30, 0],
       ]);
@@ -1447,13 +1506,14 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(SimpleDialogOption, '20 W'));
       await tester.pumpAndSettle();
+      expectSinglePrompt('Set Power Soak to 20 W?', 'Set power');
       expect(find.textContaining('suitable speaker cabinet'), findsOneWidget);
-      await confirm('POWER');
+      await confirm('Set power');
       expect(studio.amp.values[30], 93);
       editor().onSelect(6);
       await tester.pumpAndSettle();
-      await press('Review recall');
-      await confirm('RECALL 7');
+      expectSinglePrompt('AMP slot 7', 'Recall 7');
+      await confirm('Recall 7');
       expect(studio.amp.slot, 6);
       expect(sent, [
         [0xb0, 30, 0],
@@ -1469,7 +1529,7 @@ void main() {
 
   for (final size in [const Size(320, 568), const Size(1024, 748)]) {
     testWidgets(
-      'Recall at $size requires both confirmations and survives cancel',
+      'Recall at $size needs one explicit choice and survives cancel',
       (tester) async {
         await tester.binding.setSurfaceSize(size);
         addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -1503,24 +1563,16 @@ void main() {
         Future<void> open() async {
           tester.widget<AmpEditor>(find.byType(AmpEditor)).onSelect(6);
           await tester.pumpAndSettle();
-          await press('Review recall');
-          expect(find.text('Confirm RECALL 7'), findsOneWidget);
+          expectSinglePrompt('AMP slot 7', 'Recall 7');
+          expect(find.text('Preview'), findsOneWidget);
           expect(commands, isEmpty);
         }
 
         await open();
         await press('Cancel');
         await open();
-        final send = find.widgetWithText(TextButton, 'Send to AMP');
-        await tester.enterText(find.byType(TextField), 'RECALL 7');
-        await tester.pumpAndSettle();
-        expect(tester.widget<TextButton>(send).onPressed, isNull);
-        final check = find.byType(Checkbox);
-        await tester.ensureVisible(check);
-        await tester.pumpAndSettle();
-        await tester.tap(check);
-        await tester.pumpAndSettle();
-        await press('Send to AMP');
+        await press('Recall 7');
+        expect(find.byType(AlertDialog), findsNothing);
         expect(commands.single.bytes, [0xc0, 6]);
         expect(studio.amp.slot, 6);
         await tester.pumpWidget(const SizedBox());

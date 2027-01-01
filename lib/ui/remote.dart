@@ -795,6 +795,9 @@ class _RemoteState extends State<Remote> {
     if (!mounted) return;
     setState(() {});
     if (outcome == 'pedals') {
+      final route = studio.midi.routeRevision;
+      final generation = amp.routeGeneration;
+      final channel = amp.channel;
       final choice = await showDialog<({int cc, int value})>(
         context: context,
         builder: (_) => ListenableBuilder(
@@ -807,12 +810,15 @@ class _RemoteState extends State<Remote> {
       if (amp.connectionCheck != null && !await _afterConnectionCheck()) {
         return;
       }
-      final label = byCc[choice.cc]!.label;
+      if (route != studio.midi.routeRevision ||
+          generation != amp.routeGeneration ||
+          channel != amp.channel ||
+          !studio.midi.allowsPedals) {
+        throw StateError('AMP changed. Select the pedal position again.');
+      }
       return _command(
         amp.preparePedal(choice.cc, choice.value),
         'PEDAL ${choice.value}',
-        'Send $label (CC ${choice.cc}) at ${choice.value} of 127 on channel ${amp.channel}. This changes the sounding tone. $pedalWarning',
-        power: false,
       );
     }
     if (outcome == 'history') return _history();
@@ -833,26 +839,6 @@ class _RemoteState extends State<Remote> {
         final route = studio.midi.routeRevision;
         final tone = studio.app.values;
         final native = studio.app.rawValues;
-        final accepted = await showDialog<bool>(
-          context: context,
-          builder: (dialog) => AlertDialog(
-            title: const Text('Audition the APP tone?'),
-            content: const Text(
-              'This changes the current sound and channel volume. Turn down Master first. No presets or power settings will be written.',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialog),
-                child: const Text('Cancel'),
-              ),
-              TextButton(
-                onPressed: () => Navigator.pop(dialog, true),
-                child: const Text('Audition'),
-              ),
-            ],
-          ),
-        );
-        if (!mounted || accepted != true) return;
         if (amp.connectionCheck != null && !await _afterConnectionCheck()) {
           return;
         }
@@ -867,7 +853,7 @@ class _RemoteState extends State<Remote> {
         }
 
         // Audition skips the two power EQ controls in global mode. Never
-        // decide that from a configuration cached before the confirmation.
+        // decide that from a configuration cached before the action.
         setState(() => _auditionPending = true);
         try {
           checkRoute();
@@ -1031,7 +1017,6 @@ class _RemoteState extends State<Remote> {
         return _command(
           amp.prepareMute(requested),
           requested ? 'MUTE' : 'UNMUTE',
-          'Change amplifier output mute.',
         );
       case EditorAction.store:
         if (studio.hardware &&

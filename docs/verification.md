@@ -4,6 +4,12 @@
 
 Short commit IDs identify historical test builds. Some are no longer in the local Git history after consolidation.
 
+## Current confirmation workflow
+
+[Simulated wired tests](../test/device_dialogs_test.dart) cover direct controls, single confirmations for recall, power and writes, cancellation, stale connections and protected backups. [Manage tests](../test/library_view_test.dart) check that Save on exit commits the reviewed changes once and keeps failed edits available for retry. The revised controls have not been tested on a physical amplifier.
+
+On January 1, 2027, all 849 host tests passed on macOS. Linux ARM64 passed 69 focused tests, including visual checks. Release builds compiled for macOS, Linux ARM64 and web. Headless Chrome passed the compiled editor checks with synthetic MIDI. The results below describe earlier builds.
+
 ## Desktop package checks
 
 [Beta 1.0.0-beta.4](https://github.com/OpenHKAmps/OpenMeister40/releases/tag/v1.0.0-beta.4) is the first desktop download. All seven public downloads matched their local sizes and SHA-256 hashes. See [installation](../README.md#install) and [packaging](desktop-release.md).
@@ -104,7 +110,7 @@ The [editor tests](../test/device_dialogs_test.dart) cover the reported address,
 
 ## Display and MIDI settings
 
-[Simulated wired tests](../test/device_dialogs_test.dart) exercise separate Global EQ and Global Power Soak reviews, cancellation, the speaker interlock, preservation of unrelated bits and readback. The [wired follow-up](#december-30-wired-follow-up) checked both mode changes through the headless Workstation. The confirmation UI still has synthetic coverage only.
+[Simulated wired tests](../test/device_dialogs_test.dart) exercise direct Global EQ changes, Global Power Soak confirmation and cancellation, the speaker interlock, preservation of unrelated bits and readback. The [wired follow-up](#december-30-wired-follow-up) checked both mode changes through the headless Workstation. The confirmation UI still has synthetic coverage only.
 
 On a firmware 1.16 Deluxe 40 with no cabinet reported by the operator, two consecutive configuration reads returned a clear candidate jack bit while the panel reported Speaker Off. After the operator powered up for the 16 Ω mono cabinet test on December 30, 2026, a passive CoreMIDI listener observed a configuration report and a panel report. Two subsequent read-only configuration requests returned the same payload as the first report (hex `10 00 24 01`). All three checksums passed. Byte 3 bit 0 was set in all three. The listener cannot establish whether another client requested the first report.
 

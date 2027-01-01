@@ -18,11 +18,12 @@ import 'package:material_ui/material_ui.dart';
 import 'support/fake_midi_driver.dart';
 
 /// Synthetic same-port device. Only the driver is replaced. Identity, Live
-/// policy, confirmation, preflight and the final panel read use production code.
+/// policy, preflight and the final panel read use production code.
 class _Peer extends FakeMidiDriver {
   final model = SimulatedAmp();
   List<int> config = [0, 0, 0, 1];
   bool revokeDuringRead = false;
+  bool delaySettings = false;
 
   _Peer() {
     onWrite = (message) {
@@ -31,7 +32,7 @@ class _Peer extends FakeMidiDriver {
       } else if (message.first == 0xf0 &&
           GmSysex.decode(message).command == 0x10) {
         if (revokeDuringRead) identify();
-        emit(GmSysex.reportConfig(config));
+        if (!delaySettings) emit(GmSysex.reportConfig(config));
       } else {
         emit(model.exchange(message));
       }
@@ -70,7 +71,7 @@ class _Peer extends FakeMidiDriver {
   ];
 }
 
-enum _Result { cancel, globalEq, compact, revoked, replaced, revokedDuringRead }
+enum _Result { close, globalEq, compact, revoked, replaced, revokedDuringRead }
 
 void main() {
   testWidgets(
@@ -184,9 +185,7 @@ void main() {
   }
 
   for (final result in _Result.values) {
-    testWidgets('Wired APP audition confirmation • ${result.name}', (
-      tester,
-    ) async {
+    testWidgets('Direct wired APP audition • ${result.name}', (tester) async {
       await tester.binding.setSurfaceSize(const Size(1024, 748));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       final dir = Directory.systemTemp.createTempSync('wired-audition-');
@@ -236,28 +235,58 @@ void main() {
         expect(studio.amp.config?.globalEq, isFalse);
         peer.writes.clear();
         await press('Live edits');
-        await press('Audition APP slot 1');
-        expect(find.text('Audition the APP tone?'), findsOneWidget);
-        expect(find.textContaining('Turn down Master first'), findsOneWidget);
+        final audition = find.text('Audition APP slot 1');
+        expect(audition, findsOneWidget);
         expect(peer.sent, isEmpty);
 
+        if (result == _Result.close) {
+          await tester.tap(find.byTooltip('Close settings'));
+          await tester.pumpAndSettle();
+          expect(studio.hardware, isFalse);
+          expect(peer.sent, isEmpty);
+          return;
+        }
+        if (result == _Result.revoked || result == _Result.replaced) {
+          // Delay Audition's own preflight. The command must stay bound to
+          // the original connection even if the same port returns.
+          final original = midi.verifiedIdentity;
+          await tester.ensureVisible(audition);
+          await tester.pumpAndSettle();
+          peer.delaySettings = true;
+          await tester.tap(audition);
+          await tester.pump();
+          expect(studio.amp.readingSettings, isTrue);
+          expect(peer.sent, [GmSysex.requestConfig()]);
+          peer.delaySettings = false;
+          if (result == _Result.revoked) {
+            peer.identify(); // An extra responder revokes the original check.
+            peer.emit(GmSysex.reportConfig(peer.config));
+            await tester.pumpAndSettle();
+            expect(midi.verifiedIdentity, isNull);
+            expect(studio.hardware, isFalse);
+          } else {
+            await midi.disconnect();
+            await midi.connect('A', 'A');
+            await tester.pumpAndSettle();
+            expect(midi.verifiedIdentity, isNot(same(original)));
+            expect(midi.verifiedIdentity?.firmware, 'TEST');
+            studio.enableLive();
+            await tester.pumpAndSettle();
+            expect(studio.amp.canAudition, isTrue);
+          }
+          expect(
+            peer.sent.every(
+              (m) => GmSysex.isReadRequest(m) || GmIdentity.isRequest(m),
+            ),
+            isTrue,
+          );
+          expect(find.byType(AlertDialog), findsNothing);
+          return;
+        }
         peer.config = result == _Result.compact ? [0, 0] : [0, 0, 4, 1];
         peer.revokeDuringRead = result == _Result.revokedDuringRead;
-        if (result == _Result.revoked) {
-          peer.identify(); // A second responder invalidates the original check.
-          expect(midi.verifiedIdentity, isNull);
-        }
-        if (result == _Result.replaced) {
-          final original = midi.verifiedIdentity;
-          await studio.amp.refresh();
-          await tester.pumpAndSettle();
-          expect(midi.verifiedIdentity, isNot(same(original)));
-          expect(midi.verifiedIdentity?.firmware, 'TEST');
-          studio.enableLive();
-          expect(studio.amp.canAudition, isTrue);
-          peer.writes.clear();
-        }
-        await press(result == _Result.cancel ? 'Cancel' : 'Audition');
+        await press('Audition APP slot 1');
+        expect(find.byType(AlertDialog), findsNothing);
         if (result == _Result.globalEq) {
           // Exact transcript excludes PC, CC30, CC24/25, Store and any retries.
           const order = [
@@ -301,21 +330,15 @@ void main() {
           expect(midi.verifiedIdentity?.firmware, 'TEST');
         } else {
           expect(studio.hardware, isFalse);
-          expect(peer.sent, [
-            if (result == _Result.compact ||
-                result == _Result.revokedDuringRead)
-              GmSysex.requestConfig(),
-          ]);
-          if (result != _Result.cancel) {
-            expect(
-              find.textContaining(
-                result == _Result.compact
-                    ? 'Read full AMP settings'
-                    : 'Review the audition again',
-              ),
-              findsOneWidget,
-            );
-          }
+          expect(peer.sent, [GmSysex.requestConfig()]);
+          expect(
+            find.textContaining(
+              result == _Result.compact
+                  ? 'Read full AMP settings'
+                  : 'AMP changed',
+            ),
+            findsOneWidget,
+          );
         }
       } finally {
         await tester.pumpWidget(const SizedBox());
