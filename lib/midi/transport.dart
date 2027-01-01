@@ -259,7 +259,15 @@ class MidiTransport extends ChangeNotifier {
     if (held) _revokeWrites();
   }
 
-  bool get _wiredBeta => verifiedIdentity != null && !_draftHeld;
+  // A compact report or a panel read cannot clear a full status report.
+  // Keep this across identity checks on the same route, like _requiredChannel.
+  GmMonitorReason? _monitorReason;
+
+  /// Last reported menu or fault blocking physical writes on this route.
+  GmMonitorReason? get monitorReason => _monitorReason;
+
+  bool get _wiredBeta =>
+      verifiedIdentity != null && !_draftHeld && _monitorReason == null;
 
   /// CoreMIDI can announce setup changes during or after startup.
   /// Allow the owner to request one fresh read on
@@ -594,6 +602,8 @@ class MidiTransport extends ChangeNotifier {
               request != null && request.elapsed < const Duration(seconds: 8);
           final next = frame.config;
           if (!next.compact) {
+            _monitorReason = next.monitorReason;
+            if (_monitorReason != null) _revokeWrites();
             _requiredChannel = next.omni == true ? null : next.midiChannel;
             if (_lastSpeakerStatus != null &&
                 _lastSpeakerStatus != next.speakerConnected) {
@@ -1088,6 +1098,7 @@ class MidiTransport extends ChangeNotifier {
     _clearEvidence();
     _storeSources.clear();
     _requiredChannel = null;
+    _monitorReason = null;
     _outputCheckNeeded = false;
     _lastSpeakerStatus = null;
     _routeUnchecked = false;

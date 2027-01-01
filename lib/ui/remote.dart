@@ -148,6 +148,9 @@ class _RemoteState extends State<Remote> {
       return '${issue.message}. ${issue.detail}';
     }
     if (!midi.connected) return 'Disconnected. Select Connect amp.';
+    if (midi.monitorReason case final status?) {
+      return '${status.title}. ${status.instruction}.';
+    }
     if (!midi.canCheckIdentity) {
       return 'Monitor only on this route. Select the same wired MIDI interface for input and output.';
     }

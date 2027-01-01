@@ -1,10 +1,28 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../midi/transport.dart';
+import '../protocol/sysex.dart';
 import '../session/amp_session.dart';
 import 'connection_retry.dart';
 import 'midi_access.dart';
 import 'wordmark.dart';
+
+/// Shared by the connection bar and the Monitor only row in Global Settings.
+extension AmpMonitorMessage on GmMonitorReason {
+  String get title => switch (this) {
+    GmMonitorReason.powerFailure => 'Amp power failure',
+    GmMonitorReason.testMode => 'Amp test mode',
+    GmMonitorReason.globalMenu => 'Amp global menu open',
+    GmMonitorReason.midiMenu => 'Amp MIDI menu open',
+  };
+
+  String get instruction => switch (this) {
+    GmMonitorReason.powerFailure => 'Check amp power',
+    GmMonitorReason.testMode => 'Exit test mode',
+    GmMonitorReason.globalMenu ||
+    GmMonitorReason.midiMenu => 'Exit menu on amp',
+  };
+}
 
 /// Cross-platform connection status. An open port alone is never a verified amplifier.
 /// The editor rebuilds this bar when the workstation reports a change.
@@ -37,6 +55,7 @@ class ConnectionBar extends StatelessWidget implements PreferredSizeWidget {
 
   Widget _bar(BuildContext context, RetryProgress? progress) {
     final identity = midi.verifiedIdentity;
+    final reason = midi.monitorReason;
     final firmware = identity?.firmware ?? 'unknown';
     final offline =
         !amp.connected && midi.inputId == null && midi.wmiHost == null;
@@ -89,6 +108,11 @@ class ConnectionBar extends StatelessWidget implements PreferredSizeWidget {
         'Reconnecting…',
         'Waiting for MIDI interface',
         warning,
+      ),
+      _ when reason != null => (
+        reason.title,
+        'Monitor only · ${reason.instruction}',
+        reason == GmMonitorReason.powerFailure ? disconnected : warning,
       ),
       _ when failed => (
         amp.error!.startsWith('Timed out') ? 'No amp reply' : 'Amp read failed',

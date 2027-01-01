@@ -144,6 +144,93 @@ void expectSinglePrompt(String title, String action) {
 }
 
 void main() {
+  testWidgets('Amp menus and fault flags keep MIDI read-only until cleared', (
+    tester,
+  ) async {
+    final config = [16, 0, 36, 1];
+    final peer = _SettingsPeer(tester, config);
+    await peer.mountEditor(size: const Size(1024, 748));
+    final midi = peer.midi;
+    final studio = peer.studio;
+    final amp = studio.amp;
+    for (final (flags, status, title, help) in [
+      (2, 0, 'Amp MIDI menu open', 'Exit menu on amp'),
+      (8, 0, 'Amp global menu open', 'Exit menu on amp'),
+      (16, 0, 'Amp test mode', 'Exit test mode'),
+      (0, 8, 'Amp power failure', 'Check amp power'),
+      (26, 8, 'Amp power failure', 'Check amp power'),
+    ]) {
+      studio.enableLive();
+      expect(amp.live, isTrue);
+      peer.writes.clear();
+      config[2] = 36 | flags;
+      config[3] = 1 | status;
+      peer.replySettings();
+      await tester.pumpAndSettle();
+      expect(amp.live, isFalse);
+      expect(find.text(title), findsOneWidget);
+      expect(find.text('Monitor only · $help'), findsOneWidget);
+      expect(midi.verifiedIdentity, isNotNull);
+      expect(midi.allowsStore, isFalse);
+      expect(midi.allowsSetup, isFalse);
+      expect(midi.allowsMute, isFalse);
+      expect(midi.allowsPedals, isFalse);
+      expect(midi.allowsAudition, isFalse);
+      expect(midi.allowsRecall, isFalse);
+      expect(midi.allowsGlobalSoak, isFalse);
+      expect(midi.allowsSpeakerOff, isFalse);
+      expect(midi.allowsPower, isFalse);
+      expect(studio.enableLive, throwsStateError);
+      expect(
+        () => midi.prepareWrite([
+          [0xb0, 7, 1],
+        ]),
+        throwsStateError,
+      );
+      await peer.settings();
+      expect(find.text('$title. $help.'), findsOneWidget);
+      await tester.tap(find.byTooltip('Close settings'));
+      await tester.pumpAndSettle();
+
+      // Compact reports cannot report menu or power flags.
+      peer.sources.add((id: 'A', bytes: GmSysex.reportConfig([0, 0])));
+      await tester.pumpAndSettle();
+      expect(find.text(title), findsOneWidget);
+      expect(midi.allowsLive, isFalse);
+      expect(peer.writes, isEmpty);
+
+      config[2] = 36;
+      config[3] = 1;
+      await amp.requestConfig();
+      await tester.pumpAndSettle();
+      expect(peer.writes.single.bytes, GmSysex.requestConfig());
+      expect(find.text(title), findsNothing);
+      expect(midi.allowsLive, isTrue);
+      expect(amp.live, isFalse);
+    }
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('A menu opening revokes a pending pedal even after exit', (
+    tester,
+  ) async {
+    final peer = _SettingsPeer(tester, [16, 0, 0, 1]);
+    await peer.mountEditor();
+    final plan = peer.midi.prepareWrite([
+      [0xb0, 7, 1],
+    ]);
+    peer.writes.clear();
+    peer.config[2] = 2;
+    peer.replySettings();
+    peer.config[2] = 0;
+    peer.replySettings();
+    await tester.pumpAndSettle();
+    expect(peer.midi.allowsPedals, isTrue);
+    expect(plan.authorize, throwsStateError);
+    expect(peer.writes, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets(
     'Simulator restores directly while copying to APP still needs approval',
     (tester) async {

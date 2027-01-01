@@ -1442,6 +1442,7 @@ class AmpSession extends ChangeNotifier {
             bytes[3] != 0x44) {
           return;
         }
+        if (GmSysex.isFsmPresetEcho(bytes)) return;
         final frame = GmSysex.decode(bytes);
         if (!frame.fromAmp) return;
         if (_recoveredDraft && _protectFromReport(frame)) return;
