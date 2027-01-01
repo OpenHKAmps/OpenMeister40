@@ -75,6 +75,11 @@ class ConnectionBar extends StatelessWidget implements PreferredSizeWidget {
         recovery.retryDetail,
         recovery.exhausted ? disconnected : warning,
       ),
+      _ when offline && midi.noDevicesFound => (
+        'No MIDI devices found',
+        'Check the USB interface and try again.',
+        warning,
+      ),
       _ when offline => (
         'Amp offline',
         'Edit presets offline or connect via MIDI',

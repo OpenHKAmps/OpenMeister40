@@ -95,6 +95,10 @@ class MidiTransport extends ChangeNotifier {
   List<MidiPort> _ports = const [];
   List<MidiPort> get ports => _ports;
 
+  /// An empty, completed scan is distinct from startup, stale ports or denial.
+  bool get noDevicesFound =>
+      _portsCurrent && _ports.isEmpty && _error == null && accessIssue == null;
+
   /// A single candidate for an explicit Connect amp action. With more than
   /// one eligible interface the user must choose in the MIDI picker.
   MidiPort? get quickConnectPort {

@@ -84,6 +84,9 @@ async function checkBrowserAccess(context, href) {
   await button('Retry').click();
   await button('Connect amp').waitFor();
   assert.deepEqual(await page.evaluate(() => window.requests), [true, true]);
+  const offline = await page.locator('body').ariaSnapshot();
+  assert.match(offline, /No MIDI devices found/);
+  assert.doesNotMatch(offline, /MIDI access blocked|alertdialog/);
   assert.equal(await page.getByRole('slider', { name: 'Reverb level' }).getAttribute('aria-valuetext'), draft);
   assert.deepEqual(errors, []);
   await page.close();

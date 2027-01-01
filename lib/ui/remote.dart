@@ -282,11 +282,8 @@ class _RemoteState extends State<Remote> {
       }
       final port = midi.quickConnectPort;
       if (port == null) {
-        if (midi.ports.isEmpty && midi.error == null) {
-          _notice('No MIDI devices found. Check the USB interface.');
-        } else {
-          await _connection();
-        }
+        // Keep an empty scan in the connection bar, clear of the controls.
+        if (midi.ports.isNotEmpty || midi.error != null) await _connection();
         return;
       }
       await midi.connect(port.id, port.id);
@@ -1030,12 +1027,7 @@ class _RemoteState extends State<Remote> {
         // The gesture requests the opposite of the displayed state. A fresh
         // read can satisfy it, never reverse it into an unintended unmute.
         final requested = !displayedMute;
-        if (current == requested) {
-          _notice(
-            requested ? 'AMP is already muted.' : 'AMP is already unmuted.',
-          );
-          return;
-        }
+        if (current == requested) return;
         return _command(
           amp.prepareMute(requested),
           requested ? 'MUTE' : 'UNMUTE',

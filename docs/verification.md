@@ -19,6 +19,8 @@ The [compiled Chrome check](../tool/check_web_poll.cjs) uses synthetic Web MIDI 
 
 [Widget tests](../test/device_dialogs_test.dart) verify that a manual read keeps the panel at full size while showing progress. [Session tests](../test/wired_session_test.dart) exercise a simulated connection. The wired tests include a silent cable, Store expiry and recovery without replaying edits.
 
+The [connection and mute tests](../test/device_dialogs_test.dart) use simulated MIDI. Two empty scans leave the controls clear and the connection bar updates when a device appears. A matching mute readback updates the lamp without a success message. Errors and an interrupted Live session still get a separate notice.
+
 ### Earlier unpublished desktop candidates
 
 The following results apply only to local packages from [the 1.0.0-beta.3 source tag](https://github.com/OpenHKAmps/OpenMeister40/tree/v1.0.0-beta.3) using Flutter 3.50.4. Those desktop packages were never published. These package checks did not contact an amp. See the separate wired Deluxe 40 results below.

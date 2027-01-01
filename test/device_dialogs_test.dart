@@ -132,6 +132,41 @@ class _SettingsPeer extends _WiredFixture {
 }
 
 void main() {
+  testWidgets('Empty MIDI discovery stays in the connection bar', (
+    tester,
+  ) async {
+    final dir = Directory.systemTemp.createTempSync('om40-empty-scan-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final catalog = Catalog(root: dir);
+    await tester.runAsync(catalog.open);
+    final driver = FakeMidiDriver();
+    addTearDown(driver.sources.close);
+    addTearDown(driver.setup.close);
+    final studio = Workstation(
+      catalog,
+      MidiTransport(driver: driver),
+      root: dir,
+    );
+    await tester.pumpWidget(MaterialApp(home: Remote(studio: studio)));
+    await tester.pumpAndSettle();
+    driver.names.clear();
+    expect(find.text('Amp offline'), findsOneWidget);
+    for (var i = 0; i < 2; i++) {
+      await tester.tap(find.text('Connect amp'));
+      await tester.pumpAndSettle();
+      expect(find.text('No MIDI devices found'), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
+      expect(find.byType(AlertDialog), findsNothing);
+    }
+    driver.names['A'] = 'USB MIDI';
+    await studio.midi.refresh();
+    await tester.pumpAndSettle();
+    expect(find.text('No MIDI devices found'), findsNothing);
+    expect(find.text('Amp offline'), findsOneWidget);
+    expect(driver.opened, isEmpty);
+    expect(driver.writes, isEmpty);
+  });
+
   testWidgets('An AMP health check leaves the Revert preview open', (
     tester,
   ) async {
@@ -553,7 +588,12 @@ void main() {
           expect(editor().muted, isTrue);
           expect(studio.amp.live, isFalse);
           expect(find.textContaining('Live edits are now off'), findsOneWidget);
+          // Dismiss the Live notice without advancing into a scheduled poll.
+          ScaffoldMessenger.of(tester.element(find.byType(AmpEditor)))
+              .removeCurrentSnackBar();
+          await tester.pumpAndSettle();
           await action(EditorAction.mute);
+          expect(find.byType(SnackBar), findsNothing);
           expect(find.byType(AlertDialog), findsNothing);
           expect(editor().muted, isFalse);
           expect(driver.writes.skip(beforeMute).map((m) => m.bytes), [
