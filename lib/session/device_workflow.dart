@@ -69,7 +69,7 @@ final class BankReview {
         );
       }
       _owner._pending = null;
-      _owner.comparing = false;
+      _owner._endComparison();
       _owner._resolved.addAll(plan.slots);
       amp.applyVerifiedBank(result.readback!);
       _journalError = result.journalError;

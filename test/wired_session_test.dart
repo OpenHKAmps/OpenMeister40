@@ -681,6 +681,72 @@ void main() {
     });
   }
 
+  scenario('an addressed Compare does not interrupt Live or select a slot', (
+    tester,
+    studio,
+    driver,
+  ) async {
+    driver.interrupted = 0;
+    driver.model.exchange([0xc0, 93]);
+    await studio.midi.connect('A', 'A');
+    await tester.pump();
+    studio.enableLive();
+    final original = studio.amp.rawValues;
+    final identity = studio.midi.verifiedIdentity;
+    driver.writes.clear();
+    await studio.compare();
+    expect(studio.comparisonSlot, 93);
+    expect(studio.slotKnown, isFalse);
+    expect(studio.amp.live, isTrue);
+    expect(studio.midi.verifiedIdentity, same(identity));
+    expect(studio.arm, throwsStateError);
+    await studio.compare();
+    expect(studio.rawValues, original);
+    expect(studio.amp.live, isTrue);
+    expect(driver.writes.single.bytes, GmSysex.requestPreset(93));
+  });
+
+  for (final action in [
+    'edit',
+    'exit',
+    'switch APP',
+    'program',
+    'disconnect',
+  ]) {
+    scenario('a delayed compare reply cannot undo $action', (
+      tester,
+      studio,
+      driver,
+    ) async {
+      driver.interrupted = 0;
+      await studio.midi.connect('A', 'A');
+      await tester.pump();
+      driver.writes.clear();
+      driver.onWrite = (_) {};
+      final pending = studio.compare();
+      await tester.pump();
+      expect(driver.writes.single.bytes, GmSysex.requestPreset(0));
+      switch (action) {
+        case 'edit':
+          studio.edit(56, 40);
+        case 'exit':
+          await studio.compare();
+        case 'switch APP':
+          studio.switchMemory();
+        case 'program':
+          driver.emit([0xc0, 4]);
+        case 'disconnect':
+          await studio.midi.disconnect();
+      }
+      driver.emit(driver.model.exchange(GmSysex.requestPreset(0)));
+      await pending;
+      expect(studio.comparing, isFalse);
+      expect(studio.comparisonSlot, isNull);
+      if (action == 'edit') expect(studio.values[56], 40);
+      if (action == 'program') expect(studio.amp.pendingProgram, 4);
+    });
+  }
+
   for (final manualSlot in [23, 38]) {
     scenario('conflicting automatic PC read then manual panel $manualSlot', (
       tester,
@@ -712,7 +778,7 @@ void main() {
         expect(studio.amp.panelSlotHint, isNull);
       } else {
         expect(studio.amp.panelSlotHint, 38);
-        expect(studio.compare, throwsStateError);
+        expect(studio.compareTarget, 38);
       }
     });
   }

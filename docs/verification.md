@@ -4,6 +4,12 @@
 
 Short commit IDs identify historical test builds. Some are no longer in the local Git history after consolidation.
 
+## Compare checks
+
+The full Flutter suite passed. [Session tests](../test/wired_session_test.dart) and [editor tests](../test/device_dialogs_test.dart) used synthetic MIDI to check cached and single-slot reads, the comparison picker, edit retention and rejection of late replies. A reference alone left the current slot unconfirmed.
+
+In the [compiled Chrome test](../tool/check_web_poll.cjs), tapping Compare read slot 1 once. Holding Compare read the full bank. The test checked the expanded Gain values, their bounds and screenshot pixels to catch the gray panel that previously covered them. [Widget tests](../test/bank_comparison_test.dart) checked expansion, copying, collapse and filtering on desktop and phone layouts. These workflows have not been tested with a physical amp.
+
 ## Official app re-import on Mac
 
 On January 1, 2027, GM40Remote 1.1.1 (build 25022702), the official iPad app running on macOS, opened a synthetic `.gm40memory` file through Launch Services with USB MIDI disconnected. The production codecs generated a GM36 bank, converted it to GM40 and converted that copy back to GM36. Each official app received its own format.

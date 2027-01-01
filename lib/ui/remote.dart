@@ -912,6 +912,14 @@ class _RemoteState extends State<Remote> {
     _notice('Simulator restored and compared all 128 slots.');
   }
 
+  Future<void> _compare([int? slot]) async {
+    try {
+      await studio.compare(referenceSlot: slot);
+    } on StateError catch (error) {
+      _notice(error.message);
+    }
+  }
+
   Future<void> _action(
     EditorAction action, {
     required bool displayedMute,
@@ -1061,7 +1069,7 @@ class _RemoteState extends State<Remote> {
         }
         await _store(studio.slot);
       case EditorAction.compare:
-        studio.compare();
+        await _compare();
     }
   }
 
@@ -1155,6 +1163,15 @@ class _RemoteState extends State<Remote> {
                       },
                       slot: studio.slot,
                       slotKnown: studio.slotKnown,
+                      comparisonSlot: studio.comparisonSlot,
+                      onCompareSlot:
+                          hardware &&
+                              !amp.simulated &&
+                              !studio.comparing &&
+                              studio.compareTarget == null &&
+                              !awaitingPanel
+                          ? (slot) => _guard(() => _compare(slot))
+                          : null,
                       panelSlotHint:
                           hardware && studio.midi.verifiedIdentity != null
                           ? amp.panelSlotHint

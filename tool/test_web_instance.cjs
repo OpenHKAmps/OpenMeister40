@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('playwright');
-const { checkWebPoll } = require('./check_web_poll.cjs');
+const { checkWebPoll, checkWebCompare } = require('./check_web_poll.cjs');
 
 const read = file => fs.readFileSync(path.join(__dirname, '../web', file), 'utf8');
 const app = JSON.parse(read('manifest.json'));
@@ -184,6 +184,13 @@ async function checkBuiltEditor(browser) {
       return route.fulfill({ path: file });
     });
   };
+  const comparison = await makeContext();
+  try {
+    await prepare(comparison);
+    await checkWebCompare(comparison, base.href);
+  } finally {
+    await comparison.close();
+  }
   // The synthetic factory bank should never enter the export fixtures.
   const connected = await makeContext();
   try {

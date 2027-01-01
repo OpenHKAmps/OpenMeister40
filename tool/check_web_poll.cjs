@@ -2,8 +2,8 @@
 // runs before any app script, with synthetic ports in a disposable context.
 const assert = require('node:assert/strict');
 
-function installMidiFixture() {
-  const state = window.fixture = { access: [], panels: 0, reports: 0, factory: 0, unexpected: [] };
+function installMidiFixture(hint = 1) {
+  const state = window.fixture = { access: [], panels: 0, slots: 0, banks: 0, reports: 0, factory: 0, unexpected: [] };
   const port = id => ({
     id, name: 'Synthetic duplex', manufacturer: 'OpenMeister', state: 'connected',
     async open() { return this; },
@@ -29,6 +29,8 @@ function installMidiFixture() {
     const body = [0xf0, 0, 0x20, 0x44, 0, 0x10, 0, 10, 0, command, ...payload];
     reply([...body, body.reduce((xor, b) => xor ^ b, 0) & 127, 0xf7]);
   }
+  const stored = Array(4096).fill(0);
+  stored[1] = 101; // Slot 1 Gain differs from the empty APP library's 127.
   output.send = bytes => {
     if (bytes.join() === '240,126,127,6,1,247') {
       reply([240, 126, 0, 6, 2, 0, 32, 68, 16, 0, 9, 0, 49, 46, 49, 54, 247]);
@@ -36,7 +38,13 @@ function installMidiFixture() {
       state.panels++;
       const tone = Array(32).fill(0);
       tone[15] = 65; // Distinguish the connected Reverb level from APP defaults.
-      report(0x40, [127, 127, 1, ...tone]);
+      report(0x40, [127, 127, hint, ...tone]);
+    } else if (bytes.join() === '240,0,32,68,0,16,0,9,0,0,0,0,0,13,247') {
+      state.slots++;
+      report(0x40, [0, 0, 0, ...stored.slice(0, 32)]);
+    } else if (bytes.join() === '240,0,32,68,0,16,0,9,0,1,12,247') {
+      state.banks++;
+      report(0x41, stored);
     } else if (bytes[7] === 9 && bytes[9] === 0x10) {
       const respond = () => {
         state.resume = null;
@@ -156,4 +164,58 @@ async function checkWebPoll(context, href) {
   console.log('Synthetic Deluxe 40 kept Reverb and Global Settings usable across two status polls.');
 }
 
-module.exports = { checkWebPoll };
+// Use a fresh profile with no cached bank. A tap reads only the indicated
+// slot, while holding the same button compares the two complete banks.
+async function checkWebCompare(context, href) {
+  const page = await context.newPage();
+  page.setDefaultTimeout(12000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.addInitScript(installMidiFixture, 0);
+  await page.goto(href);
+  const button = name => page.getByRole('button', { name });
+  await button('Enable accessibility').evaluate(el => el.click());
+  await button('Connect amp').click();
+  await page.waitForFunction(() => window.fixture.reports > 0);
+  const snapshot = () => page.locator('body').ariaSnapshot();
+  const compare = button(/^COMPARE /);
+  await compare.click();
+  await page.waitForFunction(() => window.fixture.slots === 1);
+  await button(/Comparison bank.*COMPARE 1A/).waitFor();
+  assert.match(await snapshot(), /STORED PRESET 1/);
+  assert.equal(await page.evaluate(() => window.fixture.banks), 0);
+  await compare.click();
+  await button(/Preset name.*CURRENT TONE/).waitFor();
+
+  await compare.click({ delay: 3300 });
+  await page.getByRole('heading', { name: 'Compare memories' }).waitFor();
+  const first = button(/^1 · 1A /);
+  await first.click();
+  const value = page.getByText('40% (101/255) to 50% (127/255)', { exact: false }).first();
+  await value.waitFor();
+  const bounds = await value.boundingBox();
+  assert.ok(bounds.height <= 80 && bounds.y + bounds.height <= 810, JSON.stringify(bounds));
+  // Check the painted values too. An oversized gray Flutter error widget
+  // previously obscured the entire area below the first field label.
+  const png = await value.screenshot();
+  const visible = await page.evaluate(async bytes => {
+    const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+    const { width, height } = image;
+    const ctx = new OffscreenCanvas(width, height).getContext('2d');
+    ctx.drawImage(image, 0, 0);
+    image.close();
+    const rgba = ctx.getImageData(0, 0, width, height).data;
+    let ink = 0;
+    for (let i = 0; i < rgba.length; i += 4) if (rgba[i] > 120) ink++;
+    return ink > 50 && ink < width * height / 2;
+  }, new Uint8Array(png));
+  assert.ok(visible, 'The comparison values are blank or obscured');
+  const state = await page.evaluate(() => window.fixture);
+  assert.equal(state.slots, 1);
+  assert.ok(state.banks > 0);
+  assert.deepEqual(state.unexpected, []);
+  assert.deepEqual(errors, []);
+  console.log('Compare read slot 1 once and expanded the first bank difference.');
+}
+
+module.exports = { checkWebPoll, checkWebCompare };

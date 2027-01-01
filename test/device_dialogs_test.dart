@@ -1342,6 +1342,61 @@ void main() {
   );
 
   testWidgets(
+    'Compare reads only the reported slot and restores a Monitor edit',
+    (tester) async {
+      final peer = _SettingsPeer(tester, [16, 0, 0, 1]);
+      await peer.mountEditor(size: const Size(1024, 748));
+      final studio = peer.studio;
+      final amp = studio.amp;
+      expect(studio.compareTarget, 0);
+      expect(studio.slotKnown, isFalse);
+      expect(amp.rawBank, isEmpty);
+      final before = amp.rawValues;
+      studio.editNativeLevel(56, 139);
+      studio.editDelayTime(111);
+      final draft = amp.rawValues;
+      final history = amp.toneRevert;
+      final items = studio.catalog.items.length;
+      final identity = peer.midi.verifiedIdentity;
+      expect(identity, isNotNull);
+      peer.writes.clear();
+      await peer.press('COMPARE');
+      expect(peer.writes.single.bytes, GmSysex.requestPreset(0));
+      expect(studio.comparing, isTrue);
+      expect(studio.slotKnown, isFalse);
+      expect(studio.comparisonSlot, 0);
+      expect(studio.changed, containsAll([56, 4]));
+      expect(studio.rawValues[56], 0);
+      expect(amp.rawValues, draft);
+      expect(amp.rawBank, isEmpty);
+      expect(studio.catalog.items, hasLength(items));
+      expect(peer.midi.verifiedIdentity, same(identity));
+      expect(find.textContaining('Bad state'), findsNothing);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byType(PresetMenu), findsNothing);
+      expect(
+        tester
+            .widgetList<AmpDisplay>(find.byType(AmpDisplay))
+            .map((d) => d.text),
+        containsAll(['COMPARE 1A', 'STORED PRESET 1']),
+      );
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(studio.comparing, isTrue);
+      await peer.press('COMPARE');
+      expect(studio.comparing, isFalse);
+      expect(studio.comparisonSlot, isNull);
+      expect(studio.rawValues, draft);
+      expect(amp.toneRevert!.preview, history!.preview);
+      await amp.revertTone(amp.toneRevert!);
+      expect(amp.rawValues, before);
+      expect(peer.writes.every((m) => GmSysex.isReadRequest(m.bytes)), isTrue);
+      await tester.pumpWidget(const SizedBox());
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
+
+  testWidgets(
     'Verified model displays the panel address without authorizing a slot',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(1024, 748));
@@ -1375,7 +1430,7 @@ void main() {
       expect(lcd(), containsAll(['AMP 1B', '1', '2']));
       expect(studio.slotKnown, isFalse);
       expect(studio.original, isNull);
-      expect(studio.compare, throwsStateError);
+      expect(studio.compareTarget, 1);
       final editor = tester.widget<AmpEditor>(find.byType(AmpEditor));
       editor.onAction(EditorAction.storeHold);
       await tester.pumpAndSettle();
@@ -1470,7 +1525,34 @@ void main() {
       expect(displays.where((lcd) => lcd.text == '--').length, 2);
       expect(studio.original, isNull);
       expect(studio.changed, isEmpty);
-      expect(studio.compare, throwsStateError);
+      expect(studio.compareTarget, isNull);
+      final before = studio.amp.rawValues;
+      await tester.tap(find.text('COMPARE'));
+      await tester.pumpAndSettle();
+      expect(find.text('Choose a preset to compare'), findsOneWidget);
+      await tester.tap(find.byTooltip('Cancel comparison'));
+      await tester.pumpAndSettle();
+      expect(studio.comparing, isFalse);
+      await tester.tap(find.text('COMPARE'));
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(studio.comparisonSlot, 1);
+      expect(studio.comparing, isTrue);
+      expect(studio.slotKnown, isFalse);
+      expect(studio.amp.rawValues, before);
+      expect(studio.rawValues, studio.amp.rawBank[1]);
+      expect(studio.arm, throwsStateError);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.textContaining('Bad state'), findsNothing);
+      await tester.tap(find.text('COMPARE'));
+      await tester.pumpAndSettle();
+      expect(studio.comparing, isFalse);
+      expect(studio.rawValues, before);
+      expect(studio.original, isNull);
+      expect(driver.writes, hasLength(2));
       final hold = await tester.startGesture(
         tester.getCenter(find.text('STORE')),
       );

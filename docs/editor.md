@@ -13,9 +13,17 @@ Native apps scale the panel uniformly. Below 740 points wide or 510 points high,
 - Tab to a control and use arrows to adjust it. Enter or Space activates a switch. Shift + Enter performs a three-second hold where supported.
 - Tap either text window to open the preset list. Browse with Up, Down, Home, End, Page Up or Page Down. Press Enter or Space to select, or Escape to close the list. In a writable APP library, hold the name or author display for three seconds to edit that local text.
 - **Show Values** displays percentages and delay time in milliseconds. Type a tempo in the BPM display or tap **TAP TEMPO** at least twice. The editor selects the nearest of 256 delay positions, then displays its actual rounded BPM. The arrow keys move one step. Levels have 256 positions, so a step can leave the rounded percentage unchanged.
-- **Compare** shows the saved tone and highlights differences. The tone controls stay locked until you leave Compare. It does not send the comparison to the amp.
+- Tap **[Compare](#compare-presets)** to inspect saved values. Tap again to return to your edits.
 - Hover over, focus or hold **Revert** to preview the affected controls. Tap once to undo the current group of tone edits. **Redo** reverses that action until a new edit. Exit Compare and cancel Store first. With Live enabled, Revert and Redo can immediately change the sound and volume. Neither writes a preset.
 - **Info** opens contextual help. Press Escape to dismiss it or choose **Search amplifier documentation** for the offline guide. Choose **Feedback** to open the [new issue screen](https://github.com/OpenHKAmps/OpenMeister40/issues/new/choose) in your browser. Nothing is submitted until you post on GitHub.
+
+## Compare presets
+
+**Tap Compare** to see which controls differ from the saved tone. In APP the reference is the saved local preset. In AMP the editor uses the known slot or the position reported by the identified amp. If neither is available, **Choose a preset to compare** opens a list. The editor uses the cached record when available or requests just that slot. A changed known slot can show the [previous backup](session.md#audition-and-comparison).
+
+**COMPARE 24B** and **STORED PRESET 94** identify a reference only. A reported or manually chosen reference cannot confirm the sounding preset or select a Store destination. Tone controls stay locked during comparison. Tap **Compare** again to return to your edits. The sound stays unchanged.
+
+**Hold Compare for three seconds** with AMP or Simulator connected to read all 128 stored presets and compare them with the saved APP library. Search by slot, bank and letter (such as `24B`), name or control. Expand a row to see and copy the before and after values.
 
 ## APP, Monitor and Live
 

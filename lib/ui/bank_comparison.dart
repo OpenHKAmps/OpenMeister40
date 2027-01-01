@@ -12,12 +12,15 @@ class ComparisonPage extends StatefulWidget {
 
 class _ComparisonPageState extends State<ComparisonPage> {
   String query = '';
+
+  String _bankAddress(int slot) => '${1 + slot ~/ 4}${"ABCD"[slot % 4]}';
+
   @override
   Widget build(BuildContext context) {
     final report = widget.comparison;
     final rows = report.changes.where((row) {
       final label =
-          '${row.slot + 1} ${row.title} ${row.fields.map((f) => '${f.field} ${f.before} ${f.after}').join(' ')}';
+          '${row.slot + 1} ${_bankAddress(row.slot)} ${row.title} ${row.fields.map((f) => '${f.field} ${f.before} ${f.after}').join(' ')}';
       return label.toLowerCase().contains(query);
     }).toList();
     return Scaffold(
@@ -35,7 +38,7 @@ class _ComparisonPageState extends State<ComparisonPage> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          '${report.before} → ${report.after}',
+                          '${report.before} to ${report.after}',
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
                         const SizedBox(height: 6),
@@ -46,7 +49,7 @@ class _ComparisonPageState extends State<ComparisonPage> {
                         TextField(
                           decoration: const InputDecoration(
                             prefixIcon: Icon(Icons.search),
-                            hintText: 'Slot, name or control',
+                            hintText: 'Slot, bank, name or control',
                           ),
                           onChanged: (s) =>
                               setState(() => query = s.trim().toLowerCase()),
@@ -61,7 +64,7 @@ class _ComparisonPageState extends State<ComparisonPage> {
                   itemCount: rows.length,
                   itemBuilder: (context, index) {
                     final row = rows[index];
-                    final bank = '${1 + row.slot ~/ 4}${"ABCD"[row.slot % 4]}';
+                    final bank = _bankAddress(row.slot);
                     return ExpansionTile(
                       key: PageStorageKey<int>(row.slot),
                       initiallyExpanded: rows.length == 1,
@@ -72,14 +75,22 @@ class _ComparisonPageState extends State<ComparisonPage> {
                         overflow: TextOverflow.ellipsis,
                       ),
                       children: [
-                        for (final field in row.fields)
-                          ListTile(
-                            dense: true,
-                            title: Text(field.field),
-                            subtitle: SelectableText(
-                              '${field.before} → ${field.after}',
-                            ),
+                        // SelectableText's internal scroll view would read the
+                        // tile's saved expansion flag as a scroll offset.
+                        SelectionArea(
+                          child: Column(
+                            children: [
+                              for (final field in row.fields)
+                                ListTile(
+                                  dense: true,
+                                  title: Text(field.field),
+                                  subtitle: Text(
+                                    '${field.before} to ${field.after}',
+                                  ),
+                                ),
+                            ],
                           ),
+                        ),
                       ],
                     );
                   },

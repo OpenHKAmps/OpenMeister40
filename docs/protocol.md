@@ -92,7 +92,7 @@ comparison nor repeated equal addresses establish which program was recalled.
 
 OpenMeister displays this hint only after a requested panel and successful
 model identification. A conflicting unsolicited panel clears the hint. A requested panel with a different address clears the previously known slot. Choose a destination explicitly before storing.
-Program announcements and explicit previews take precedence. The hint never
+Program announcements and explicit previews take precedence. [Compare](editor.md#compare-presets) can use the hint to read one stored reference. The hint never
 sets the active slot, updates a stored record or selects a write target.
 See [measurements and limits](verification.md#startup-preset-address).
 
