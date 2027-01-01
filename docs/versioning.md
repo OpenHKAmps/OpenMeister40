@@ -17,7 +17,7 @@ Follow [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html). For thi
 | Compatible new feature | `1.0.1` → `1.1.0` |
 | Incompatible change, such as dropping support for a documented backup format | `1.1.0` → `2.0.0` |
 
-See [desktop packaging](desktop-release.md) for beta downloads, verification and Homebrew updates.
+See [desktop packaging](desktop-release.md) for beta downloads, verification and Homebrew updates. The [Linux installer](desktop-release.md#linux-installer) tracks the latest published Linux downloads independently of the source version. Keep the current `install.sh` on `gh-pages` when deploying a web build from an older tag.
 
 ## Changing the version
 

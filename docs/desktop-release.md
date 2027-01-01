@@ -86,6 +86,14 @@ Repackage the same bundle into a fresh directory and compare bytes. On Ubuntu 24
 2. Create a draft GitHub prerelease on the **existing** tag. Include installation links, hardware limits, signing status and the notice below. Check every uploaded size and SHA-256 against local files, then publish the prerelease and verify public downloads. Never replace a published file in place.
 3. Update this repository's install links, changelog and verification record. Follow the [tap guide](https://github.com/OpenHKAmps/homebrew-tap#updating-a-cask) for the ZIP. Web deployment is independent.
 
+### Linux installer
+
+After both AppImages are public, update `version`, `x86_sha` and `arm_sha` in [web/install.sh](../web/install.sh) from the verified release. Set `icon_sha` from `linux/desktop/org.openhkamp.openmeister40.png` at that tag. Keep the previous pins until all three downloads are available.
+
+1. Run `shellcheck web/install.sh` and `python3 -B tool/test_linux_installer.py` on Linux. Test install, launch, update and removal as an ordinary user on each supported architecture.
+2. After publication approval, copy `web/install.sh` to `install.sh` at the root of `gh-pages`. A script-only update leaves the web editor unchanged.
+3. After deployment, run `curl -fsSL https://openhkamps.github.io/OpenMeister40/install.sh | cmp web/install.sh -`. Test the [public commands](linux.md#desktop-downloads) in a clean account and update the README and release notes.
+
 ### AppImage notice
 
 The Type 2 runtime includes a statically linked, modified libfuse 3.15.0 (© 2001–2007 Miklos Szeredi and contributors) under LGPL 2.1. You may modify the launcher for your own use and reverse engineer it to debug those modifications. Keep `AppImage-runtime-fedfad5-source.tar.gz` alongside both AppImages. It contains sources, notices and relinking instructions. The original Alpine build did not pin every package revision, so identical rebuilt launcher bytes are not guaranteed. Review licenses, sources and pins together when updating the runtime.
