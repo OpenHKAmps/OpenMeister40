@@ -110,6 +110,52 @@ void main() {
 
   Finder row(String pane, int slot) => find.byKey(ValueKey('$pane-$slot'));
 
+  testWidgets(
+    'Back reviews the overwrite once and closes only after a successful save',
+    (tester) async {
+      final requests = <LibrarySave>[];
+      await start(
+        tester,
+        onCommit: (request) async {
+          requests.add(request);
+          return requests.length > 1;
+        },
+      );
+      await tap(tester, row('source', 2));
+      await tap(tester, row('destination', 0));
+      await tap(tester, find.text('Replace'));
+
+      // Standalone Save still requires confirmation, and Cancel keeps the draft.
+      await tap(tester, find.text('Save'));
+      expect(find.text('Save local memories?'), findsOneWidget);
+      await tap(tester, find.text('Cancel'));
+      expect(requests, isEmpty);
+
+      for (var attempt = 1; attempt <= 2; attempt++) {
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.text('Save changes?'), findsOneWidget);
+        expect(find.textContaining('Update #1 “Live”'), findsOneWidget);
+        expect(
+          find.textContaining('replace their stored presets'),
+          findsOneWidget,
+        );
+        await tap(
+          tester,
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.text('Save'),
+          ),
+        );
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(requests, hasLength(attempt));
+        expect(requests.last.index, 0);
+        expect(requests.last.entries.first.name, 'Jazz 3');
+        expect(closes, attempt - 1);
+      }
+    },
+  );
+
   testWidgets('cancel preserves the picked source for an empty destination', (
     tester,
   ) async {

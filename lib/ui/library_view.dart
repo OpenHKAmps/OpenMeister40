@@ -98,6 +98,7 @@ enum _Action {
 }
 
 typedef _Drag = ({LibraryEntry entry, int? from});
+typedef _SavePlan = List<({LibrarySource bank, LibrarySave request})>;
 
 class _LibraryViewState extends State<LibraryView> {
   late final _original = LibrarySource(
@@ -170,31 +171,38 @@ class _LibraryViewState extends State<LibraryView> {
         true;
   }
 
+  String? _overwriteDetails(_SavePlan plan) {
+    if (widget.onCommit == null) return null;
+    final writes = plan.where((step) => !step.request.activateOnly);
+    if (!writes.any((step) => step.request.index != null)) return null;
+    final description = writes
+        .map((step) {
+          final index = step.request.index;
+          return index == null
+              ? 'Create “${step.request.title}”'
+              : 'Update #${index + 1} “${step.request.title}”';
+        })
+        .join('\n');
+    return '$description\n\nUpdated memories will replace their stored presets on this device. The amplifier is unaffected.';
+  }
+
   Future<bool> _save({String? saveAs}) async {
     if (_saving) return false;
-    final commit = widget.onCommit;
     final plan = _workspace.plan(saveAs: saveAs);
-    if (commit != null) {
-      final writes = plan.where((step) => !step.request.activateOnly).toList();
-      if (writes.any((step) => step.request.index != null)) {
-        final description = writes
-            .map((step) {
-              final index = step.request.index;
-              return index == null
-                  ? 'Create “${step.request.title}”'
-                  : 'Update #${index + 1} “${step.request.title}”';
-            })
-            .join('\n');
-        if (!await _confirm(
-              'Save local memories?',
-              '$description\n\nUpdated memories will replace their stored presets on this device. The amplifier is unaffected.',
-              'Save changes',
-            ) ||
-            !mounted) {
-          return false;
-        }
-      }
+    final details = _overwriteDetails(plan);
+    if (details != null &&
+        (!await _confirm('Save local memories?', details, 'Save changes') ||
+            !mounted)) {
+      return false;
     }
+    return _commitPlan(plan);
+  }
+
+  // Both dialogs review a snapshot. Commit only that plan, leaving catalog
+  // revision checks to the same onCommit callback in both paths.
+  Future<bool> _commitPlan(_SavePlan plan) async {
+    if (_saving) return false;
+    final commit = widget.onCommit;
     setState(() => _saving = true);
     try {
       if (commit == null) {
@@ -256,13 +264,16 @@ class _LibraryViewState extends State<LibraryView> {
   }) async {
     if (_saving) return;
     if (_dirty) {
+      final plan = _workspace.plan();
+      final details = discard ? null : _overwriteDetails(plan);
       final choice = await showDialog<_Choice>(
         context: context,
         builder: (context) => AlertDialog(
           scrollable: true,
           title: Text(discard ? 'Discard changes?' : 'Save changes?'),
           content: Text(
-            'Unsaved memories\n${_workspace.pending.map((b) => b.title).join("\n")}',
+            details ??
+                'Unsaved memories\n${_workspace.pending.map((b) => b.title).join("\n")}',
           ),
           actions: [
             TextButton(
@@ -286,7 +297,7 @@ class _LibraryViewState extends State<LibraryView> {
       );
       if (!mounted || choice == null) return;
       if (choice == _Choice.save) {
-        if (!await _save()) return;
+        if (!await _commitPlan(plan)) return;
         activate = false;
       }
     }
