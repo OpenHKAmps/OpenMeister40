@@ -92,13 +92,13 @@ comparison nor repeated equal addresses establish which program was recalled.
 
 OpenMeister displays this hint only after a requested panel and successful
 model identification. A conflicting unsolicited panel clears the hint. A requested panel with a different address clears the previously known slot. Choose a destination explicitly before storing.
-Program announcements and explicit previews take precedence. [Compare](editor.md#compare-presets) can use the hint to read one stored reference. The hint never
+Program announcements and explicit previews take precedence. [Compare](editor.md#compare-presets) can use the hint to read one stored reference. The hint can also anchor an explicit [panel step](editor.md#browse-banks-and-presets). The hint never
 sets the active slot, updates a stored record or selects a write target.
 See [measurements and limits](verification.md#startup-preset-address).
 
 Program Change can **store** when the physical
 STORE switch is armed, so exclude Program Change even for preview during
-read-only operation. For an [explicitly confirmed recall](commands.md#output-checks), the app checks the requested slot against two solicited panels, compares all 32 tone bytes and checks status again. Power Soak checks one requested panel for the same address as the verified tone and the requested sector in bits 4–6 of byte 31. The app allows 200 ms for echoes before the first panel query. This delay is an implementation choice. The minimum interval has not been measured. [On firmware 1.16](verification.md#wired-recall-and-power-soak) CC30 values 62 and 93 produced parameter replies of 64 and 95 respectively. The app accepts same-sector feedback before requesting the first panel. Once that request goes out, even a matching repeat program announcement interrupts verification.
+read-only operation. For a [panel or list recall](commands.md#output-checks), the app checks the requested slot against two solicited panels, compares all 32 tone bytes and checks status again. Power Soak checks one requested panel for the same address as the verified tone and the requested sector in bits 4–6 of byte 31. The app allows 200 ms for echoes before the first panel query. This delay is an implementation choice. The minimum interval has not been measured. [On firmware 1.16](verification.md#wired-recall-and-power-soak) CC30 values 62 and 93 produced parameter replies of 64 and 95 respectively. The app accepts same-sector feedback before requesting the first panel. Once that request goes out, even a matching repeat program announcement interrupts verification.
 
 A Program Change echo can be followed by a stored record (`00 00 nn`). With global EQ enabled, that record's Resonance and Presence differed from the [requested live values](verification.md#global-eq-across-recalls). Read the edit buffer (`7F 7F nn`) to check the sounding settings. Compare the native pairs at offsets 10–11 and 12–13 before converting to seven-bit CC values.
 

@@ -1,6 +1,6 @@
 # Connecting a GrandMeister Deluxe 40
 
-Choose **Connect amp** above the editor. In Chrome, allow MIDI access. The status bar stays visible in both APP and AMP memory. The app selects a single eligible interface or opens the picker if it needs your choice. Initial checks only read the amp. **Deluxe 40 connected** and a firmware version confirm two-way communication. For monitoring, leave Live off and avoid Global Mute.
+Choose **Connect amp** above the editor. In Chrome, allow MIDI access. The status bar stays visible in both APP and AMP memory. The app selects a single eligible interface or opens the picker if it needs your choice. Initial checks only read the amp. **Deluxe 40 connected** and a firmware version confirm two-way communication. For [read-only monitoring](device-controls.md#read-only-session), leave Live off and avoid PRESET and A–D, mute and other direct actions. Open the preset list and choose **Preview** for local browsing.
 
 If a selected port disconnects or the wired amp stops replying, the bar and MIDI settings show **Retry 1/3 in 5s**. Each countdown starts after the previous attempt fails. **Disconnect** cancels the retries. If you see **Connection lost** after the third retry, check that the interface OUT goes to the amp IN and the interface IN goes to the amp OUT/THRU. Choose **Retry** to try again immediately.
 
@@ -76,7 +76,7 @@ The report describes 110-byte WiFly announcements on UDP 48437 or 55555, with a 
 
 ### One-time hardware actions
 
-Creating a [write plan](../lib/midi/guarded_write.dart) copies the requested bytes into immutable lists on a specific open route. Preparation sends nothing. Except for the dedicated Global Mute button, the app must present the action and destination before calling `authorize()`, cancel a dismissed proposal and close the permit in a `finally` block after verification. The transport enforces payload and connection scope. Consent and backups are application responsibilities. The normal read and opt-in live edit methods cannot invoke this path.
+Creating a [write plan](../lib/midi/guarded_write.dart) copies the requested bytes into immutable lists on a specific open route. Preparation sends nothing. A direct action such as a PRESET step or an explicit list choice can authorize one recall after checks. The app cancels a dismissed proposal and closes the permit in a `finally` block after verification. The transport enforces payload and connection scope. Consent and backups are application responsibilities. The normal read and opt-in live edit methods cannot invoke this path.
 
 - **[Recall and Power Soak](device-controls.md#recall-and-power-soak)** require full status before and after dispatch. Recall needs two matching tone replies at the requested slot. Power Soak needs one reply with the selected step. Incoming echoes cannot complete either operation.
 - **Pedal emulation** sends the staged CC 7 or CC 20 value when you tap **Send**. The physical tests used MIDI messages without pedals. At 127 the reported Volume or Gain could differ from the initial level. Exact pedal position is unavailable.

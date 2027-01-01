@@ -9,7 +9,8 @@ These changes apply to the desktop and web editors built from source.
 - [Read all 128 factory tones](docs/libraries.md#read-factory-presets) into a protected reference on a verified wired Deluxe 40.
 - Ignore validated FSM preset echoes without interrupting MIDI monitoring. Physical FSM-432 testing is pending.
 - Show when an amp menu, test mode or power failure blocks Live edits.
-- Apply routine controls and Power Soak selections directly. [Review recall and overwrites once](docs/editor.md#when-the-editor-asks-for-confirmation). Undo individual preset changes in Manage presets.
+- [PRESET and A–D](docs/editor.md#browse-banks-and-presets) now recall directly in AMP after checks, even with Live off. BANK stages a selection. Choose **Preview** from the preset list to browse locally.
+- Apply routine controls and Power Soak selections directly. [Confirm AMP overwrites once](docs/editor.md#when-the-editor-asks-for-confirmation). Undo individual preset changes in Manage presets.
 - Find factory presets and reset instructions separately in the offline guide.
 
 ## 1.0.0-beta.4

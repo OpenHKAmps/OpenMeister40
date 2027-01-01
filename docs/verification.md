@@ -47,13 +47,15 @@ On January 1, 2027 a headless CoreMIDI probe identified one wired Deluxe 40 runn
 
 ## Current confirmation workflow
 
+[Compiled Chrome checks](../tool/check_web_poll.cjs) start at a simulated 1B. PRESET UP recalls 1C, BANK UP stages 2C without sending a Program Change, and D recalls 2D. The tests verify the two program numbers, the indicated letter and the absence of a recall prompt. These gestures have not been tested on a physical amp.
+
 See [when the editor asks for confirmation](editor.md#when-the-editor-asks-for-confirmation) for the triggers and choices.
 
 The [browser test](../tool/test_web_instance.cjs) imports a synthetic reference through the catalogue and checks for a source notice without a confirmation dialog. The [simulator test](../test/device_dialogs_test.dart) restores one slot and a full bank directly. Copying a stored tone into APP still requires confirmation.
 
-[Simulated wired tests](../test/device_dialogs_test.dart) cover direct Power Soak, Speaker Off and Global Power Soak actions, single confirmations for recall and preset writes, cancellation, stale connections and protected backups. [Manage tests](../test/library_view_test.dart) cover direct draft edits and Undo, including recovery of a displaced final slot. They also check that Save on exit commits the reviewed changes once and keeps failed edits available for retry. The revised controls have not been tested on a physical amplifier.
+[Simulated wired tests](../test/device_dialogs_test.dart) cover direct Power Soak, Speaker Off and Global Power Soak actions, the preset list’s Preview and Recall choices, single confirmations for preset writes, cancellation, stale connections and protected backups. [Manage tests](../test/library_view_test.dart) cover direct draft edits and Undo, including recovery of a displaced final slot. They also check that Save on exit commits the reviewed changes once and keeps failed edits available for retry. The revised controls have not been tested on a physical amplifier.
 
-On January 1, 2027, all 849 host tests passed on macOS with direct power controls. Release builds compiled for macOS, Linux ARM64 and web. Headless Chrome passed the compiled editor checks with synthetic MIDI. The earlier Linux ARM64 run of 69 focused tests predates the direct power controls. The results below describe earlier builds.
+On January 1, 2027, static analysis and all 877 host tests passed on macOS, including the updated Compare and preset controls. Release builds compiled for universal macOS, Linux ARM64 and web. The macOS signature check passed. Headless Chrome exercised the compiled editor with synthetic MIDI. The earlier Linux ARM64 run of 69 focused tests predates the direct power controls. The results below describe earlier builds.
 
 ## Desktop package checks
 

@@ -2,8 +2,8 @@
 // runs before any app script, with synthetic ports in a disposable context.
 const assert = require('node:assert/strict');
 
-function installMidiFixture(hint = 1) {
-  const state = window.fixture = { access: [], panels: 0, slots: 0, banks: 0, reports: 0, factory: 0, unexpected: [] };
+function installMidiFixture({ hint = 1, speaker = false } = {}) {
+  const state = window.fixture = { access: [], programs: [], panels: 0, slots: 0, banks: 0, reports: 0, factory: 0, unexpected: [] };
   const port = id => ({
     id, name: 'Synthetic duplex', manufacturer: 'OpenMeister', state: 'connected',
     async open() { return this; },
@@ -34,6 +34,9 @@ function installMidiFixture(hint = 1) {
   output.send = bytes => {
     if (bytes.join() === '240,126,127,6,1,247') {
       reply([240, 126, 0, 6, 2, 0, 32, 68, 16, 0, 9, 0, 49, 46, 49, 54, 247]);
+    } else if (speaker && bytes.length === 2 && bytes[0] === 0xc0) {
+      hint = bytes[1];
+      state.programs.push(hint);
     } else if (bytes[7] === 9 && bytes[9] === 0 && bytes[10] === 127) {
       state.panels++;
       const tone = Array(32).fill(0);
@@ -49,7 +52,7 @@ function installMidiFixture(hint = 1) {
       const respond = () => {
         state.resume = null;
         state.reports++;
-        report(0x50, [16, 0, 0, 0]);
+        report(0x50, [16, 0, 0, speaker ? 1 : 0]);
       };
       // The first report completes setup. Hold only a scheduled health
       // check so even a single in-flight UI frame is observable.
@@ -171,7 +174,7 @@ async function checkWebCompare(context, href) {
   page.setDefaultTimeout(12000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.addInitScript(installMidiFixture, 0);
+  await page.addInitScript(installMidiFixture, { hint: 0 });
   await page.goto(href);
   const button = name => page.getByRole('button', { name });
   await button('Enable accessibility').evaluate(el => el.click());
@@ -218,4 +221,40 @@ async function checkWebCompare(context, href) {
   console.log('Compare read slot 1 once and expanded the first bank difference.');
 }
 
-module.exports = { checkWebPoll, checkWebCompare };
+// Fresh route with a speaker-jack report and an initial 1B panel hint.
+// Only this fixture accepts Program Change, and only on MIDI channel 1.
+async function checkWebRecall(context, href) {
+  const page = await context.newPage();
+  page.setDefaultTimeout(12000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.addInitScript(installMidiFixture, { hint: 1, speaker: true });
+  await page.goto(href);
+  const button = name => page.getByRole('button', { name, exact: true });
+  await button('Enable accessibility').evaluate(el => el.click());
+  await button('Connect amp').click();
+  await page.waitForFunction(() => window.fixture.reports > 0);
+  await button('Preset slot AMP 1B').waitFor();
+  assert.match(await page.locator('body').ariaSnapshot(), /Deluxe 40 connected Firmware 1\.16/);
+
+  async function recall(control, selected, programs) {
+    const before = await page.evaluate(() => window.fixture.panels);
+    await button(control).click();
+    await button(selected).waitFor();
+    const state = await page.evaluate(() => window.fixture);
+    assert.deepEqual(state.programs, programs);
+    assert.ok(state.panels >= before + 2, 'Recall requires two panel readbacks');
+    assert.deepEqual(state.unexpected, []);
+    assert.equal(await page.getByRole('dialog').count(), 0);
+  }
+
+  await recall('PRESET UP', 'Preset C Selected', [2]);
+  await button('BANK UP').click();
+  await button('Preset C Pending, bank 2').waitFor();
+  assert.deepEqual(await page.evaluate(() => window.fixture.programs), [2]);
+  await recall('Preset D', 'Preset D Selected', [2, 7]);
+  assert.deepEqual(errors, []);
+  console.log('PRESET UP recalled 1C directly. BANK UP staged 2C and D recalled 2D.');
+}
+
+module.exports = { checkWebRecall, checkWebPoll, checkWebCompare };

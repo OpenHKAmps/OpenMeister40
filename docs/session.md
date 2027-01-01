@@ -7,12 +7,12 @@
 | Action | Offline | Simulator | Physical, initial | Physical, live enabled |
 | --- | --- | --- | --- | --- |
 | Edit a parameter | Local draft | CC, native level or Delay Time to model | Local draft | Listed controls only, others local |
-| Select a slot | Local selection | Program change to model | Preview snapshot if available | Preview snapshot if available |
+| Select a slot | Local selection | Program change to model | Checked recall or local Preview | Checked recall or local Preview. Both end Live. |
 | Load a preset | Local draft | Model buffer | Local draft | Local draft |
 | Store or restore through session | Refused | Model bank | Refused | Refused |
 | Refresh, bank or config query | Unavailable | Model replies | Read requests | Read requests |
 
-The table describes direct session controls. The APP catalog and confirmed bank transfer workflow are separate. **Preview never recalls a physical preset.** Choose [Recall N](device-controls.md#recall-and-power-soak) to send a Program Change after confirming the target and checking Store is off. An armed amplifier can treat it as Store.
+The APP catalog and confirmed transfers are separate. [Panel navigation](editor.md#browse-banks-and-presets) can issue a checked Program Change even with Live off. Preview keeps panel steps local. Check the physical Store light first. The editor blocks Program Change if it detects armed Store.
 
 ### Wired MIDI beta
 
@@ -20,7 +20,7 @@ Every physical route starts with monitoring and reads. All platforms use the sam
 
 Live covers [21 controls](../lib/midi/live_controllers.dart). [Eleven levels](protocol.md#native-levels) and [Delay Time](protocol.md#native-delay-time) use 256-step native writes, including Revert, Redo and APP Audition. The remaining controls use CCs. Live requires explicit opt-in, a current panel, an idle session and no observed armed Store. A full settings report with AMP Omni off and a different receive channel blocks or revokes Live. A tone refresh or compact report cannot lift a known mismatch. This check also applies to mute and pedal commands just before sending. Recall and Power Soak require positive receiver confirmation.
 
-CC7 and CC20 send a staged value on **Send**. CC9 is a direct toggle. Select a level to send CC30 directly or confirm a Program Change with **Recall N**. Both require panel readback. Neither is a Live edit. [Global EQ and Global Power Soak](device-controls.md#sound-and-settings) apply immediately. Volume can change even without a power command. The [guarded transfer workflow](protocol.md#asynchronous-store-and-restore) handles approved stored-slot operations independently of Live and rejects changes to destination power or opaque bits.
+CC7 and CC20 send a staged value on **Send**. CC9 is a direct toggle. Select a level to send CC30 directly. A panel recall or **Recall N** in the list sends Program Change. Both require panel readback. Neither is a Live edit. [Global EQ and Global Power Soak](device-controls.md#sound-and-settings) apply immediately. Volume can change even without a power command. The [guarded transfer workflow](protocol.md#asynchronous-store-and-restore) handles approved stored-slot operations independently of Live and rejects changes to destination power or opaque bits.
 
 Each native driver write has an eight-second deadline once it reaches the front of the queue. An expired handoff retires the route and cancels queued output. Already delivered bytes may have taken effect. If Live ends with edits still in flight, the editor discards their optimistic status and requires another panel read. Store cannot capture a pending edit.
 

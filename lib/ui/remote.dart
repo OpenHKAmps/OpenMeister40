@@ -1025,7 +1025,7 @@ class _RemoteState extends State<Remote> {
           _notice(
             studio.midi.allowsStore
                 ? 'AMP slot unknown. Tap STORE and choose a destination.'
-                : 'AMP slot unknown. Preview a slot to compare its stored tone.',
+                : 'AMP slot unknown. Tap COMPARE to check a stored preset.',
           );
           return;
         }
@@ -1183,12 +1183,15 @@ class _RemoteState extends State<Remote> {
                       authors: titles == null
                           ? [for (final p in lib.presets) p.author ?? '']
                           : [for (final label in titles) label.credit],
+                      onPanelSelect: hardware && !amp.simulated
+                          ? (slot) => _guard(() => _selectFromPanel(slot))
+                          : null,
                       onSelect: (n) => _guard(() async {
                         if (_auditionPending || amp.auditioning) return;
                         if (studio.storing) {
                           await _store(n);
                         } else if (hardware && !amp.simulated) {
-                          await _selectPhysical(n);
+                          await _selectFromList(n);
                         } else {
                           studio.recall(n);
                         }

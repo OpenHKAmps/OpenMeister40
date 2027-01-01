@@ -139,10 +139,7 @@ void main() {
     expect(_body(tester), contains('no automatic rollback'));
     await _search(tester, 'physical program change');
     expect(_body(tester), contains('armed amp'));
-    expect(
-      _body(tester),
-      contains('tapping Recall 12 in the AMP slot 12 dialog'),
-    );
+    expect(_body(tester), contains('PRESET and A–D recall immediately'));
     expect(tester.takeException(), isNull);
   });
 

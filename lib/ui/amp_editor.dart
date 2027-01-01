@@ -54,6 +54,7 @@ class AmpEditor extends StatefulWidget {
     this.awaitingPanel = false,
     required this.names,
     required this.onSelect,
+    this.onPanelSelect,
     required this.libraryName,
     required this.hardware,
     required this.onAction,
@@ -101,7 +102,8 @@ class AmpEditor extends StatefulWidget {
   /// A fresh edit-buffer report identifies a tone but no stored preset.
   final bool slotKnown;
 
-  /// Provisional zero-based preset address for the LCDs only.
+  /// Provisional zero-based address. This can anchor a deliberate step or
+  /// letter press. It never authorizes a Store hold or confirms the slot.
   final int? panelSlotHint;
 
   /// Temporary comparison reference. It never selects a Store destination.
@@ -115,7 +117,13 @@ class AmpEditor extends StatefulWidget {
   /// Cached values must not appear to describe the sounding tone.
   final bool awaitingPanel;
   final List<String> names, authors;
+
+  /// The preset list and explicit Store destinations use this callback.
   final ValueChanged<int> onSelect;
+
+  /// A PRESET step or A–D press outside Store can recall a hardware preset
+  /// directly. Hosts without a separate panel action use [onSelect].
+  final ValueChanged<int>? onPanelSelect;
   final String libraryName, author;
   final bool hardware,
       globalEq,
@@ -168,15 +176,26 @@ class _AmpEditorState extends State<AmpEditor> {
   bool get _waiting => widget.hardware && widget.awaitingPanel;
   bool get _slotKnown => widget.slotKnown && !_waiting;
   int? get _hint =>
-      widget.hardware && !_waiting && !_slotKnown && !widget.storing
+      widget.hardware &&
+          !_waiting &&
+          !_slotKnown &&
+          (!widget.storing || widget.onPanelSelect != null)
       ? widget.panelSlotHint
+      : null;
+
+  // The reported address is useful for navigation even before a bank read.
+  // Keep a missing position unknown rather than defaulting to bank 1.
+  int? get _navigationSlot => _slotKnown
+      ? widget.slot
+      : widget.onPanelSelect != null
+      ? _hint
       : null;
 
   // BANK stages a letter without recalling a sound. STORE stages PRESET
   // changes too. Keep the upper LCD and all controls on the active tone.
   int? _pendingSlot;
-  int? get _indicatorSlot => _slotKnown ? _displaySlot : _hint;
-  int get _displaySlot => _pendingSlot ?? widget.slot;
+  int? get _indicatorSlot => _pendingSlot ?? (_slotKnown ? widget.slot : _hint);
+  int get _displaySlot => _pendingSlot ?? _navigationSlot ?? widget.slot;
 
   @override
   void didUpdateWidget(AmpEditor oldWidget) {
@@ -225,13 +244,13 @@ class _AmpEditorState extends State<AmpEditor> {
   void _closeMenu() => setState(() => _pickerMode = null);
 
   void _step(int delta, {required bool bank}) {
-    if (!_slotKnown) return _browse();
+    if (_navigationSlot == null) return _browse();
     if (widget.names.isEmpty) return;
     final next = (_displaySlot + delta * (bank ? 4 : 1)) % widget.names.length;
     if (bank || widget.storing) {
-      setState(() => _pendingSlot = next == widget.slot ? null : next);
+      setState(() => _pendingSlot = next == _navigationSlot ? null : next);
     } else {
-      _choose(next);
+      _choose(next, fromPanel: true);
     }
   }
 
@@ -382,14 +401,17 @@ class _AmpEditorState extends State<AmpEditor> {
     }
   }
 
-  void _choose(int slot) {
+  void _choose(int slot, {bool fromPanel = false}) {
     if (slot >= 0 && slot < widget.names.length) {
       _tempoHistory.reset();
       setState(() {
         _pickerMode = null;
         if (!widget.storing) _pendingSlot = null;
       });
-      widget.onSelect(slot);
+      final select = fromPanel && !widget.storing
+          ? widget.onPanelSelect ?? widget.onSelect
+          : widget.onSelect;
+      select(slot);
     }
   }
 
@@ -886,8 +908,8 @@ class _AmpEditorState extends State<AmpEditor> {
                 : _slotKnown
                 ? 'Selected'
                 : 'Reported by amp',
-            onTap: _slotKnown
-                ? () => _choose(_displaySlot ~/ 4 * 4 + i)
+            onTap: _navigationSlot != null
+                ? () => _choose(_displaySlot ~/ 4 * 4 + i, fromPanel: true)
                 : _browse,
             child: _cap(HardwareStyle.footswitch, 60),
           ),
@@ -946,7 +968,7 @@ class _AmpEditorState extends State<AmpEditor> {
           15,
           100,
           38,
-          !_slotKnown
+          !_slotKnown && _pendingSlot == null
               ? AmpControl(
                   label: 'Choose preset',
                   value: hint == null
@@ -1171,7 +1193,7 @@ class _AmpEditorState extends State<AmpEditor> {
         final name = widget.names[i];
         return author.isEmpty ? name : '$name - $author';
       }),
-      slot: _slotKnown ? _displaySlot : null,
+      slot: _pendingSlot ?? (_slotKnown ? widget.slot : null),
       onSelect: forComparison
           ? (slot) {
               // If the connection changed while the picker was open, drop

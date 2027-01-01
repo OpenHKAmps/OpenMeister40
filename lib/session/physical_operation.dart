@@ -24,6 +24,7 @@ final class PhysicalOperation {
 
   /// The Global Mute button itself authorizes exactly one checked CC 9.
   bool get isMute => _kind == _PhysicalAction.mute;
+  bool get isRecall => _kind == _PhysicalAction.recall;
 
   bool get hasReadback => _kind != _PhysicalAction.pedal;
   final AmpSession _amp;

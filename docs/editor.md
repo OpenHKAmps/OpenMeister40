@@ -35,13 +35,21 @@ Monitor edits stay local. Enabling **Live edits** returns to the amp tone and di
 
 The amp stores settings without text. After reading a bank, the editor can show the matching name and author from the same APP slot or a local catalogue reference. **APP match** and **Reference match** mean all known stored controls agree. **Factory • volume differs** means only channel Volume differs from a [recognized factory entry](libraries.md#optional-reference-memories). A missing or ambiguous match shows the bank and letter. Editing the current tone does not relabel the stored slot.
 
+## Browse banks and presets
+
+**In AMP, PRESET and A–D can change the sound even with Live off.** Save any edits you want to keep. On an eligible wired connection these controls recall directly after the [output checks](device-controls.md#recall-and-power-soak), without another prompt. Recall ends Live and can replace unsaved edits or change volume and power. APP navigation stays local. Switching presets never transfers a library.
+
+- **BANK** stages the same letter in another bank. The pending letter blinks and the sounding preset stays put.
+- **A–D** selects that letter in the displayed bank.
+- **PRESET** steps one slot from the displayed position, including a staged one. For example, from 1C, BANK up stages 2C. PRESET up then selects 2D. Banks and presets wrap at both ends.
+
+Tap the top red display to open the list. Choose **Preview** to inspect a stored preset locally. Preview stops Live and keeps subsequent steps and letter selections local. Choose **Global Settings → Read current tone** to return to the amp. Where available, **Recall N** in the list loads that preset on the amp.
+
+An identified amp can report a position such as **AMP 24B** (preset 94). You can navigate from it even after editing the tone. Holding Store cannot overwrite a slot based on that hint alone. Without a usable position, the controls open the list.
+
 ## Choosing a Store destination
 
-The screen numbers presets from 1 to 128. **AMP 24B** is a position hint from the amp for bank 24, button B (preset 94). It can appear even when the current tone differs from the stored preset. With a hint or dashes instead of a confirmed slot, the arrows open the picker. Holding Store cannot select a destination from a hint.
-
-With a known slot, **BANK** stages the same letter in a different bank. The lower displays change and the pending letter blinks. The upper display and the current tone stay put. Choose **A–D** to select a slot or press Escape to cancel browsing. **PRESET** steps from the displayed position. Both arrows wrap at each end.
-
-In a writable APP library, hold **Store** for three seconds to overwrite the current slot. To choose another destination, tap **Store** once. This captures the source tone and turns off Live. Switch between APP and AMP if copying across memories. Use the arrows to stage a destination. The picker opens at the staged slot. Choose A–D, a list entry or the displayed preset number to submit it. Tap Store again to cancel. A new knob edit also cancels the staged copy.
+Hold **Store** for three seconds to overwrite the current slot in a writable APP library. To copy elsewhere, tap **Store** once to capture the tone and turn Live off. Switch between APP and AMP if needed. While Store is armed in the editor, **both BANK and PRESET only stage a destination**. Choose A–D, a list entry or the displayed preset number to submit it. An armed physical Store blocks recall. Tap Store again or edit a knob to cancel.
 
 For physical Store, check the destination after two matching bank reads and choose **Store** once. If the AMP slot differs from a previous backup, holding Store can offer to copy the stored AMP tone to APP or, in Compare, review restoring the previous tone. Check the direction and destination before approving. See [session](session.md).
 
@@ -49,7 +57,7 @@ For physical Store, check the destination after two matching bank reads and choo
 
 | Action | What you decide |
 | --- | --- |
-| Select a physical AMP slot | **Preview** keeps the current sound. **Recall** switches the amp immediately and can replace unsaved edits. The slot picker is the only prompt. |
+| Choose an AMP preset from the list | **Preview** keeps navigation local. **Recall N** changes the sounding preset after checks. |
 | Store to a physical AMP slot | Check the destination and choose **Store** to replace that preset. |
 | Restore a physical AMP bank | Review the number of changed slots and choose **Restore**. Unchanged slots are skipped. |
 | Hold Store with Compare off when the stored AMP slot differs from the last backup | Choose **Continue** to replace the matching APP slot with the stored AMP tone. Unsaved panel edits are excluded. With Compare on, Store instead offers to restore the earlier tone to the physical amp. |
@@ -59,7 +67,7 @@ For physical Store, check the destination after two matching bank reads and choo
 | Leave Manage presets with unsaved edits | Choose **Save**, **Discard** when available, or **Cancel** to keep editing. Saving here skips a second overwrite prompt. |
 | Choose Discard with unsaved edits | Confirm **Discard** to drop the pending edits or **Cancel** to keep editing. |
 
-**Direct actions** include Live edits, Revert, mute, Global EQ and selecting a Power Soak level. Holding Store in a writable APP slot also saves immediately. Deleting a preset row in Manage presets supports Undo. Deleting a whole library asks first.
+**Direct actions** include AMP faceplate recall, Live edits, Revert, mute, Global EQ and selecting a Power Soak level. Holding Store in a writable APP slot also saves immediately. Deleting a preset row in Manage presets supports Undo. Deleting a whole library asks first.
 
 The [transfer checks](device-controls.md#store-or-restore) can show backup progress or block a write because of a Power Soak or reserved data mismatch. These messages never offer an override. No confirmation requires typing.
 

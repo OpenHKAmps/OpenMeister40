@@ -562,8 +562,8 @@ class AmpSession extends ChangeNotifier {
   int? _reportedSlot;
   int? _panelAddress;
 
-  /// Third address byte of a requested live tone. Suitable for display or
-  /// a read-only comparison, never for selection, recall or implicit Store.
+  /// The panel address can anchor an explicit step, letter or comparison.
+  /// It cannot prove which slot is active or authorize an implicit Store.
   int? get panelSlotHint =>
       panelCurrent && !slotKnown && !_refreshRequired ? _panelAddress : null;
   bool _refreshRequired = false;
@@ -598,6 +598,9 @@ class AmpSession extends ChangeNotifier {
   bool _storeArmed = false;
   bool _havePanel = false;
   bool _selectedPreview = false;
+
+  /// Explicitly browsing stored records locally, separate from the live panel.
+  bool get previewing => _selectedPreview;
 
   /// The screen can retain a last-known tone after a disconnect, timeout or
   /// incomplete footswitch recall. Only an actual report or deliberately

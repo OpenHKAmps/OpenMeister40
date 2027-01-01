@@ -4,26 +4,26 @@ The wired macOS beta has [command evidence](commands.md) from one GrandMeister D
 
 ## Read-only session
 
-Open Global Settings → MIDI connection. In the offline landscape popover, open **Midi channel** first. Choose the input and output. For read-only use, leave Live off and avoid mute, pedals, settings changes and other commands. After identifying a wired Deluxe 40, OpenMeister automatically reads amp settings. If the settings stay unknown, choose **Read amp settings** to retry. **Read current tone** refreshes the panel separately.
+Open Global Settings → MIDI connection. In the offline landscape popover, open **Midi channel** first. Choose the input and output. For read-only use, leave Live off and avoid PRESET and A–D, mute, pedal sends, settings changes and transfers. After identifying a wired Deluxe 40, OpenMeister automatically reads amp settings. If the settings stay unknown, choose **Read amp settings** to retry. **Read current tone** refreshes the panel separately.
 
 Use the same wired duplex port for both directions. A valid current tone response starts a model identity check. Look for the Deluxe 40 and firmware under Global Settings. A model reply cannot distinguish two units. Verify the amp and both ports yourself. If identity remains unconfirmed, reconnect. Split ports and recognized wireless connections support monitoring without device writes.
 
 Choose AMP → **Backup selected memory**. Two independent bank reads must match before OpenMeister saves a protected Library copy. Export SysEx to keep the exact frame separately. The backup excludes unsaved panel edits and global settings. Names and authors live in APP memory.
 
-**Preview** displays a stored tone locally and revokes Live. If the bank is unavailable, back up AMP first. Incoming amp knob changes leave the preview intact. It cannot identify the sounding program. Hold **Compare** for all 128 slots. An external controller can still recall a preset or overwrite it if the physical Store light is on.
+Tap the top red display, choose an AMP slot and select **Preview**. The editor reads the bank if needed. Preview stops Live and keeps subsequent steps local. Incoming knob changes leave the preview intact. Hold **Compare** for all 128 slots. An external controller can still change the amp.
 
 **Monitor** edits stay local. Before enabling **Live edits**, save any changes you want to keep in APP. Live starts from the last observed amp controls and sends none of the draft. An automatic reconnect protects an unsent draft. Choosing **Read current tone** replaces it.
 
 ## Recall and Power Soak
 
-Turn down Master. Check that the physical Store light is off and MIDI Learn is off. Stop Compare, leave Store mode and avoid other controllers. Unsaved AMP edits may be lost. **An armed amplifier can overwrite a preset on Program Change.**
+Turn down Master. Check that the physical Store light is off and MIDI Learn is off. Stop Compare, leave Store mode and avoid other controllers. Unsaved AMP edits may be lost. The editor blocks Program Change when it detects an armed amp, which could otherwise overwrite a preset.
 
 Use a verified wired connection. Read the current AMP tone and full settings. Match the APP MIDI channel to the amp’s receive channel unless the amp accepts Omni. For recall and any nonzero wattage, verify that a suitable cabinet is connected. The speaker-jack signal detects a plug at the head and cannot verify the cabinet or load.
 
-- **Recall** changes the sounding preset and may change volume or output power. In **AMP slot N**, verify the slot, bank letter, cabinet and Store reminder. Choose **Preview** to stay local or **Recall N** to recall immediately. On one amp, recall sometimes shifted [global EQ](verification.md#global-eq-across-recalls) by one native step. Check both if exact values matter.
+- **[PRESET and A–D](editor.md#browse-banks-and-presets)** recall directly after checks. BANK only stages a bank. For a manual choice, tap the top red display and select a slot. **Preview** stays local. **Recall N** loads the preset on the amp. Recall can change volume and output power. On one amp, [global EQ](verification.md#global-eq-across-recalls) sometimes shifted by one native step.
 - **Power Soak** changes the current output setting independently of Global Mute. Tap a wattage label or **Speaker Off** to apply it directly. Tap the dial or choose **Set amplifier Power Soak** in Global Settings to open the level picker. Selecting a level applies it immediately. Only **Speaker Off** (CC30 value 0) permits a missing jack signal and does not require a cabinet.
 
-Both actions stop Live edits. The app compares a fresh status report with the reviewed settings before sending. It then checks two matching panel reads at the requested slot for recall or one panel at the requested step for Power Soak, followed by a final status check. A second program announcement during panel verification stops the check, even for the same number. If a check fails, stop and read the current tone and settings again. A missing reply does not mean the amp stayed unchanged. See [output checks](commands.md#output-checks).
+Both actions stop Live edits. The app compares a fresh status report with the initial settings before sending. It then checks two matching panel reads at the requested slot for recall or one panel at the requested step for Power Soak, followed by a final status check. A second program announcement during panel verification stops the check, even for the same number. If a check fails, stop and read the current tone and settings again. A missing reply does not mean the amp stayed unchanged. See [output checks](commands.md#output-checks).
 
 ## Sound and settings
 

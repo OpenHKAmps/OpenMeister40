@@ -56,7 +56,7 @@ final _topics = [
   const GuideTopic(
     'Bank and preset numbers',
     'Amplifier manual 1.3 · §§2.2–2.4',
-    'There are 32 banks of four sounds. Bank 1 holds presets 1–4 and bank 32 holds 125–128. A, B, C and D select the four slots in order. BANK previews a bank and blinks the pending letter until you choose A–D. PRESET steps from the displayed position. Both wrap at the ends. AMP 24B means the amp reports bank 24, button B (preset 94). The live tone can differ from the stored preset. To store, choose a destination explicitly. A MIDI program change normally recalls a sound. If Store is armed on the amp, a program change can overwrite the destination.',
+    'There are 32 banks of four sounds. Bank 1 holds presets 1–4 and bank 32 holds 125–128. A, B, C and D select the four slots in order. BANK stages a bank and blinks the pending letter until you choose A–D. PRESET steps from the displayed position. Both wrap at the ends. AMP 24B means the amp reports bank 24, button B (preset 94). The live tone can differ from the stored preset. To store, choose a destination explicitly. A MIDI program change normally recalls a sound. If Store is armed on the amp, a program change can overwrite the destination.',
   ),
   const GuideTopic(
     'Channels, gain and boost',
@@ -130,9 +130,9 @@ final _topics = [
   const GuideTopic(
     'Store and copy presets',
     'OpenMeister · Saving',
-    'In a writable APP library, hold Store for three seconds to save the current slot. To copy elsewhere, tap Store once. This captures the source tone and turns off Live edits. Select APP or AMP, then choose a bank and A–D or a list entry. Tap Store again or edit a knob to cancel the copy.\n\n'
+    'In a writable APP library, hold Store for three seconds to save the current slot. To copy elsewhere, tap Store once. This captures the source tone and turns off Live edits. Select APP or AMP. While Store is on, BANK and PRESET browse destinations. Choose A–D or a list entry to continue. Tap Store again or edit a knob to cancel the copy.\n\n'
         'Store saves each bypassed effect at zero. Turn on Modulation, Delay or Reverb before saving to keep its level.\n\n'
-        'OpenMeister uses an explicit destination for AMP Store. It does not arm MIDI Learn on the amp. On a verified wired connection, two matching bank reads create a protected backup. Check the destination, then tap Store to overwrite that slot.',
+        'OpenMeister uses an explicit destination for AMP Store. MIDI Learn is the amp’s Store mode. OpenMeister keeps destination selection local until you approve the write. On a verified wired connection, two matching bank reads create a protected backup. Check the destination, then tap Store to overwrite that slot.',
   ),
   const GuideTopic(
     'Artist libraries and factory presets',
@@ -167,13 +167,14 @@ final _topics = [
   const GuideTopic(
     'Compare a preset or bank',
     'OpenMeister · Compare',
-    'Tap Compare to see stored values. Orange rings identify differences. Tap again to return to the edit. Hold Compare to review differences across all 128 slots without writing.\n\n'
+    'Tap Compare to see stored values. If the amp gives no position, choose a preset for comparison. Orange rings identify differences. Tap again to return to the edit. Hold Compare to review differences across all 128 slots without writing.\n\n'
         'If the AMP slot differs from a previous backup for this connection, Compare can show the earlier tone. Holding Store with comparison off offers to copy the stored AMP tone to APP. With comparison on, holding Store restores the previous slot immediately in Simulator. A physical restore requires review.',
   ),
   const GuideTopic(
     'Preview, recall and audition',
     'OpenMeister · Wired MIDI beta',
-    'Preview displays a stored AMP tone locally and turns off Live edits. Check the cabinet and make sure the physical Store light is off. For example, tapping Recall 12 in the AMP slot 12 dialog sends a physical Program Change. Recall can overwrite a preset on an armed amp. OpenMeister checks two tone replies and the amp settings after recall.\n\n'
+    'In AMP, PRESET and A–D recall immediately, even with Live edits off. BANK only stages a bank. A recall ends Live edits, replaces unsaved changes and can change volume or power. Check the cabinet and make sure the physical Store light is off.\n\n'
+        'To browse silently, tap the red name display, choose a slot and select Preview. The arrows and A–D stay local until you use Read current tone. To recall from the list, choose Recall instead. A physical Program Change can overwrite a preset on an armed amp. OpenMeister checks two tone replies and the amp settings after recall.\n\n'
         'For Audition APP slot, choose the simulator or enable Live edits on a verified wired connection. On AMP, tapping Audition APP slot can change sound and volume immediately. OpenMeister refreshes settings first and skips Resonance and Presence if global EQ is on. It sends no Power Soak or preset writes. After interruption, read the current tone again.',
   ),
   const GuideTopic(

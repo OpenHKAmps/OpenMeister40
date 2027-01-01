@@ -60,11 +60,17 @@ class _WiredFixture extends FakeMidiDriver {
 /// Fake wired peer for settings. Keep its mute, reserved and status bytes
 /// independent of the editor so accidental setup changes are observable.
 class _SettingsPeer extends _WiredFixture {
-  _SettingsPeer(this.tester, this.config) {
+  _SettingsPeer(this.tester, this.config, {int? startSlot}) {
     final model = SimulatedAmp();
+    if (startSlot != null) model.exchange([0xc0, startSlot]);
     onWrite = (bytes) {
       void respond(List<int> data) => sources.add((id: 'A', bytes: data));
       if (GmIdentity.isRequest(bytes)) return respond(_WiredFixture.identity);
+      if (startSlot != null && bytes.first == 0xc0) {
+        // No echo. A fresh panel read must confirm recall.
+        model.exchange(bytes);
+        return;
+      }
       if (bytes.first == 0xb0 && (bytes[1] == 7 || bytes[1] == 20)) {
         return; // Pedal sends do not guarantee a reply.
       }
@@ -1340,6 +1346,152 @@ void main() {
     },
     variant: TargetPlatformVariant.only(TargetPlatform.macOS),
   );
+
+  Future<_SettingsPeer> faceplate(WidgetTester tester) async {
+    final peer = _SettingsPeer(tester, [16, 0, 0, 1], startSlot: 93);
+    await peer.mountEditor(size: const Size(1024, 748));
+    expect(peer.studio.amp.panelSlotHint, 93); // 24B
+    expect(peer.studio.slotKnown, isFalse);
+    peer.writes.clear();
+    return peer;
+  }
+
+  Iterable<List<int>> changes(_SettingsPeer peer) => peer.writes
+      .map((write) => write.bytes)
+      .where((b) => !GmSysex.isReadRequest(b) && !GmIdentity.isRequest(b));
+
+  Future<void> pedal(_SettingsPeer peer, String label) async {
+    final tester = peer.tester;
+    await tester.tap(find.bySemanticsLabel(label));
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 30 && peer.studio.amp.busy; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.pumpAndSettle();
+    expect(find.byType(PresetMenu), findsNothing);
+  }
+
+  testWidgets('AMP faceplate recalls directly from the hint and staged banks', (
+    tester,
+  ) async {
+    final peer = await faceplate(tester);
+    Future<void> recall(String label, int slot) async {
+      await pedal(peer, label);
+      expect(changes(peer), [
+        [0xc0, slot],
+      ]);
+      expect(peer.studio.slot, slot);
+      expect(peer.studio.amp.error, isNull);
+      expect(find.byType(AlertDialog), findsNothing);
+      peer.writes.clear();
+    }
+
+    await recall('PRESET UP', 94);
+    await recall('PRESET DOWN', 93);
+    await pedal(peer, 'BANK UP');
+    expect(changes(peer), isEmpty);
+    expect(peer.studio.slot, 93);
+    await recall('Preset D', 99); // 25D
+    await pedal(peer, 'BANK DOWN');
+    expect(changes(peer), isEmpty);
+    await recall('PRESET DOWN', 94); // 24D minus one
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('AMP STORE stages the destination and reviews only on A–D', (
+    tester,
+  ) async {
+    final peer = await faceplate(tester);
+    await peer.press('STORE');
+    expect(peer.studio.storing, isTrue);
+    await pedal(peer, 'PRESET UP');
+    expect(
+      tester.getSemantics(find.bySemanticsLabel('Preset C')).value,
+      'Pending, bank 24',
+    );
+    await pedal(peer, 'BANK UP');
+    expect(
+      tester.getSemantics(find.bySemanticsLabel('Preset C')).value,
+      'Pending, bank 25',
+    );
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(changes(peer), isEmpty);
+    final before = peer.studio.catalog.items.length;
+    await tester.tap(find.bySemanticsLabel('Preset D'));
+    await tester.pump();
+    // The progress dialog is visible before the real catalog I/O completes.
+    for (
+      var i = 0;
+      i < 200 && peer.studio.catalog.items.length == before;
+      i++
+    ) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+    expect(peer.studio.catalog.items.length, before + 1);
+    await tester.pumpAndSettle();
+    expectSinglePrompt('Overwrite AMP slot 100?', 'Store');
+    await peer.press('Cancel');
+    expect(changes(peer), isEmpty);
+    expect(peer.studio.amp.panelSlotHint, 93);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('AMP faceplate rechecks the speaker jack before recall', (
+    tester,
+  ) async {
+    final peer = await faceplate(tester);
+    expect(peer.midi.allowsRecall, isTrue);
+    peer.config[3] = 0; // Jack status changed since the editor connected.
+    await pedal(peer, 'PRESET UP');
+    expect(peer.midi.allowsRecall, isFalse);
+    expect(changes(peer), isEmpty);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Explicit AMP Preview keeps panel navigation local', (
+    tester,
+  ) async {
+    final peer = await faceplate(tester);
+    await tester.tap(find.byType(AmpDisplay).first);
+    await tester.pumpAndSettle();
+    tester.widget<PresetMenu>(find.byType(PresetMenu)).onSelect(6);
+    await tester.pumpAndSettle();
+    await peer.press('Preview');
+    expect(peer.studio.amp.previewing, isTrue);
+    expect(peer.studio.slot, 6);
+    expect(changes(peer), isEmpty);
+    peer.writes.clear();
+    await pedal(peer, 'PRESET UP');
+    expect(peer.studio.slot, 7);
+    await pedal(peer, 'BANK UP');
+    await pedal(peer, 'Preset A');
+    expect(peer.studio.slot, 8);
+    expect(peer.studio.amp.previewing, isTrue);
+    expect(peer.writes, isEmpty);
+    expect(find.byType(AlertDialog), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Hardware Store blocks a panel change during preflight', (
+    tester,
+  ) async {
+    final peer = await faceplate(tester);
+    peer.delaySettings = true;
+    await tester.tap(find.bySemanticsLabel('PRESET UP'));
+    await tester.pump();
+    expect(peer.writes.single.bytes, GmSysex.requestConfig());
+    peer.sources.add((id: 'A', bytes: [0xb0, 80, 127]));
+    peer.config[2] |= 1;
+    peer.replySettings();
+    await tester.pumpAndSettle();
+    expect(changes(peer), isEmpty);
+    expect(peer.midi.storeArmed, isTrue);
+    expect(find.byType(AlertDialog), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets(
     'Compare reads only the reported slot and restores a Monitor edit',

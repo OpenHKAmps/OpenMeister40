@@ -355,7 +355,7 @@ class MidiTransport extends ChangeNotifier {
   bool get allowsStore => _rehearsal || _wiredBeta;
   bool get allowsSetup => _rehearsal || _wiredBeta;
   // A positive status bit is an extra prerequisite, never proof of a load.
-  // The operator must also confirm a connected cabinet in the review dialog.
+  // MIDI cannot tell whether the cable is connected at the cabinet end.
   bool get allowsGlobalSoak =>
       _rehearsal ||
       (_wiredBeta && !_outputCheckNeeded && _config?.speakerConnected == true);

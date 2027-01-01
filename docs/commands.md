@@ -10,7 +10,7 @@ The editor starts in monitor mode. The wired MIDI beta requires one serial MIDI 
 
 - **Live** covers 21 controllers after explicit opt-in. A controller edit can change the current sound without storing it. Revert and Redo reuse the same Live permission and controller allowlist. An interrupted sequence can leave partial changes. Delay Time and [11 levels](protocol.md#native-levels) use native 256-step edits. Other Live controls use CCs.
 - **Toggle** applies only to Global Mute. A tap requests the opposite of the displayed state. If fresh settings already show that state, no command is sent. Otherwise the app sends one CC 9 and checks the result.
-- **Confirmed** uses a single-use permit. Selecting a Power Soak level or tapping **Send** for a pedal authorizes one command without another prompt. Pedal delivery carries no position guarantee. Power Soak and Program Change also require the [output checks](#output-checks).
+- **Confirmed** uses a single-use permit. A panel recall, Power Soak selection or pedal **Send** authorizes one command without another prompt. Pedal delivery carries no position guarantee. Power Soak and Program Change also require the [output checks](#output-checks).
 - **Partial** means a supervised experiment observed a response at selected values. **Untested** means the experiment was withheld. Neither status grants permission.
 
 A known receive-channel mismatch blocks Live, Global Mute and both pedals, including at the last check before sending. A tone refresh or compact settings reply cannot clear the restriction. Match the APP channel to AMP or check the amp’s Omni setting.
@@ -76,7 +76,7 @@ The [startup recheck](../test/wired_session_test.dart) handles one topology inte
 
 ## Output checks
 
-[Recall and Power Soak](device-controls.md#recall-and-power-soak) require a verified wired route, a current panel and a solicited 16-byte configuration with supported bits. Store and MIDI Learn must be off. The amp must accept the selected MIDI channel through a matching receiver or Omni. Choose **Recall N** to confirm recall. Selecting a Power Soak level applies it directly. Recall and nonzero CC30 require a positive speaker-jack bit. Verify a suitable cabinet is connected first. Only CC30 value 0 (Speaker Off) skips the jack and cabinet checks.
+[Recall and Power Soak](device-controls.md#recall-and-power-soak) require a verified wired route, a current panel and a solicited 16-byte configuration with supported bits. Store and MIDI Learn must be off. The amp must accept the selected MIDI channel through a matching receiver or Omni. [PRESET and A–D](editor.md#browse-banks-and-presets) trigger recall directly in AMP. The preset list offers **Recall N**. Preview and local Store mode keep panel steps local. Selecting a Power Soak level applies it directly. Recall and nonzero CC30 require a positive speaker-jack bit. Verify a suitable cabinet is connected first. Only CC30 value 0 (Speaker Off) skips the jack and cabinet checks.
 
 Before sending, the app checks that a fresh configuration matches the initial settings exactly. Recall requires two solicited edit-buffer replies with the requested slot and identical preset bytes. CC30 requires one solicited panel with the requested Power Soak step. Both then require supported final status with unchanged receiver, global settings, mute and jack state. Effect bypass and modified flags can change. An echo cannot replace these reads. Once panel verification starts, even a repeat of the same program number can indicate a second recall. It stops verification.
 

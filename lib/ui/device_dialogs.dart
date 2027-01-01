@@ -5,7 +5,6 @@ String _slots(List<int> indexes) =>
 
 extension _DeviceDialogs on _RemoteState {
   /// Review the affected slots before Store or Restore.
-  /// Recall shares its confirmation with the slot's Preview action.
   Future<bool> _confirmTransfer({
     required String title,
     required String detail,
@@ -103,9 +102,8 @@ extension _DeviceDialogs on _RemoteState {
             'Connection changed. Check the AMP before continuing.',
           );
         }
-        // The mute lamp already shows the verified result. A change to
-        // Live still needs a separate explanation.
-        if (operation.isMute) {
+        // The lamp or slot display already shows the verified result.
+        if (operation.isMute || operation.isRecall) {
           if (wasLive) _notice('Live edits are now off.');
         } else {
           _notice(
@@ -122,7 +120,48 @@ extension _DeviceDialogs on _RemoteState {
     }
   }
 
-  Future<void> _selectPhysical(int slot) async {
+  /// PRESET and A–D act on the displayed bank. A local Preview stays local.
+  /// Store destinations go through the separate backup and overwrite workflow.
+  Future<void> _selectFromPanel(int slot) async {
+    final amp = studio.amp;
+    if (_outputPending ||
+        _auditionPending ||
+        amp.auditioning ||
+        !studio.hardware ||
+        amp.simulated ||
+        studio.storing ||
+        amp.foregroundBusy) {
+      return;
+    }
+    if (studio.comparing) {
+      _notice('Exit Compare before switching presets.');
+      return;
+    }
+    if (amp.previewing) {
+      studio.recall(slot);
+      return;
+    }
+    if (amp.storeArmed || studio.midi.storeArmed) {
+      _notice('Turn off STORE on the amp before switching presets.');
+      return;
+    }
+    if (!amp.panelCurrent || !studio.midi.allowsRecall) {
+      _notice(
+        amp.config?.speakerConnected == false
+            ? 'Recall unavailable. Check the speaker cable and cabinet.'
+            : 'Recall unavailable. Check the AMP connection and read the current tone and settings.',
+      );
+      return;
+    }
+    try {
+      await _reviewOutput(slot: slot);
+    } on StateError catch (error) {
+      _notice(error.message);
+    }
+  }
+
+  /// The preset list retains a local Preview choice alongside Recall.
+  Future<void> _selectFromList(int slot) async {
     if (_outputPending) return;
     final amp = studio.amp;
     final midi = studio.midi;
@@ -194,7 +233,7 @@ extension _DeviceDialogs on _RemoteState {
   }
 
   /// A program change can select a different output power. Both paths need
-  /// fresh settings. The slot chooser already confirmed a recall.
+  /// fresh settings, whether initiated on the panel or from the preset list.
   Future<void> _reviewOutput({int? slot, int? power}) async {
     if (_outputPending) return;
     final amp = studio.amp;
