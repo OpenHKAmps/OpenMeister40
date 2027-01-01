@@ -90,7 +90,7 @@ void main() {
     await _search(tester, 'cc30');
     expect(_body(tester), contains('78–101  20 W\n102–127  40 W'));
     expect(_body(tester), contains('physical output'));
-    expect(_body(tester), contains('tap Set power'));
+    expect(_body(tester), contains('applies it immediately'));
     await _search(tester, 'CC12');
     expect(_body(tester), contains('32–63  Flanger'));
     expect(_body(tester), contains('CC 26'));
@@ -170,7 +170,10 @@ void main() {
         ('store and copy presets', 'tap Store to overwrite that slot'),
         ('transfer or restore a bank', 'before tapping Restore'),
         ('audition APP slot', 'can change sound and volume immediately'),
-        ('amplifier setup and output power', 'Turn on or Turn off'),
+        (
+          'amplifier setup and output power',
+          'selecting its default applies immediately',
+        ),
       ]) {
         await _search(tester, search);
         expect(find.byType(SelectableText), findsOneWidget, reason: search);

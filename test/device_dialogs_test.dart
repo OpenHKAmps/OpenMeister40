@@ -972,7 +972,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('Omni and EQ apply directly, only Global Power Soak asks once', (
+  testWidgets('Omni, EQ and Global Power Soak apply directly after checks', (
     tester,
   ) async {
     final config = [0, 6, 36, 1];
@@ -1044,10 +1044,10 @@ void main() {
       find.textContaining('Speaker cable detected at the amp'),
       findsOneWidget,
     );
-    // The cable indication can change between viewing and reviewing.
+    // The cable indication can change while the settings panel is open.
     config[3] = 2; // Modified bit set, speaker plug bit clear.
     await press('Global power soak');
-    expect(find.text('Turn Global Power Soak off?'), findsNothing);
+    expect(find.byType(AlertDialog), findsNothing);
     await tester.pump(const Duration(milliseconds: 220));
     await tester.pumpAndSettle();
     expect(commands.skip(beforeCheck), [0x10, 0, 0x10, 0x10, 0, 0x10]);
@@ -1058,22 +1058,15 @@ void main() {
     await tester.pump(const Duration(milliseconds: 220));
     await tester.pumpAndSettle();
     await press('Global power soak');
-    expectSinglePrompt('Turn Global Power Soak off?', 'Turn off');
-    await press('Cancel');
-    expect(studio.amp.config?.globalSoak, isTrue);
-    expect(peer.commands.where((c) => c == 0x50), hasLength(2));
-    await settings();
-    await press('Global power soak');
-    expectSinglePrompt('Turn Global Power Soak off?', 'Turn off');
-    await press('Turn off');
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(peer.commands.where((c) => c == 0x50), hasLength(3));
     expect(peer.sent, [16, 6, 0, 0]);
     expect(studio.amp.config?.globalSoak, isFalse);
     expect(midi.allowsPower, isTrue);
     expect(midi.allowsPowerTransfer, isFalse);
     await settings();
     await press('Global power soak');
-    expectSinglePrompt('Turn Global Power Soak on?', 'Turn on');
-    await press('Turn on');
+    expect(find.byType(AlertDialog), findsNothing);
     expect(peer.sent, [16, 6, 32, 0]);
     expect(studio.amp.config?.globalSoak, isTrue);
     expect(peer.commands.where((c) => c == 0x50), hasLength(4));
@@ -1382,7 +1375,7 @@ void main() {
   );
 
   testWidgets(
-    'Wired output uses one prompt for power or recall and rechecks the jack',
+    'Wired power applies directly, rechecks the jack and retains the recall prompt',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(1024, 748));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -1441,8 +1434,7 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      Future<void> confirm(String action) async {
-        await press(action);
+      Future<void> checkReadback() async {
         for (var i = 0; i < 30 && studio.amp.busy; i++) {
           await tester.pump(const Duration(milliseconds: 100));
         }
@@ -1459,8 +1451,9 @@ void main() {
       expect(find.byType(AlertDialog), findsNothing);
       studio.edit(21, 45);
       await tester.pumpAndSettle();
-      await press('5 W');
-      expectSinglePrompt('Set Power Soak to 5 W?', 'Set power');
+      await tester.tap(knob);
+      await tester.pumpAndSettle();
+      expect(find.byType(SimpleDialog), findsOneWidget);
       await press('Cancel');
       expect(studio.amp.values[21], 45);
       expect(editor().onRevert, isNotNull);
@@ -1473,10 +1466,14 @@ void main() {
       expect(studio.amp.values[21], 45);
       expect(sent, isEmpty);
 
-      // The jack changed since the last report. Read it again before asking.
+      // A level offered when the picker opened can become unavailable.
+      await tester.tap(knob);
+      await tester.pumpAndSettle();
       plugged = false;
-      await press('5 W');
-      expect(find.text('Set power'), findsNothing);
+      await tester.tap(find.widgetWithText(SimpleDialogOption, '5 W'));
+      await tester.pumpAndSettle();
+      expect(find.byType(SimpleDialog), findsNothing);
+      expect(find.byType(AlertDialog), findsNothing);
       expect(sent, isEmpty);
       editor().onSelect(6);
       await tester.pumpAndSettle();
@@ -1489,9 +1486,7 @@ void main() {
       await press('Set amplifier Power Soak');
       expect(find.widgetWithText(SimpleDialogOption, '5 W'), findsNothing);
       await press('Speaker Off');
-      expectSinglePrompt('Set Power Soak to Speaker Off?', 'Set power');
-      expect(find.textContaining('independent of Global Mute'), findsOneWidget);
-      await confirm('Set power');
+      await checkReadback();
       expect(sent, [
         [0xb0, 30, 0],
       ]);
@@ -1506,18 +1501,21 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(SimpleDialogOption, '20 W'));
       await tester.pumpAndSettle();
-      expectSinglePrompt('Set Power Soak to 20 W?', 'Set power');
-      expect(find.textContaining('suitable speaker cabinet'), findsOneWidget);
-      await confirm('Set power');
+      await checkReadback();
       expect(studio.amp.values[30], 93);
+      await press('5 W');
+      await checkReadback();
+      expect(studio.amp.values[30], 62);
       editor().onSelect(6);
       await tester.pumpAndSettle();
       expectSinglePrompt('AMP slot 7', 'Recall 7');
-      await confirm('Recall 7');
+      await press('Recall 7');
+      await checkReadback();
       expect(studio.amp.slot, 6);
       expect(sent, [
         [0xb0, 30, 0],
         [0xb0, 30, 93],
+        [0xb0, 30, 62],
         [0xc0, 6],
       ]);
       await tester.pumpWidget(const SizedBox());

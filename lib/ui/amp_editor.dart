@@ -122,8 +122,8 @@ class AmpEditor extends StatefulWidget {
   /// Null when the current draft cannot safely be reverted or redone.
   final VoidCallback? onRevert;
 
-  /// A physical output selector opens a review instead of stepping on drag.
-  /// Individual wattage labels still select their exact target for review.
+  /// Tap the physical output selector to choose a level. Dragging is disabled.
+  /// Individual wattage labels apply their exact target directly.
   final VoidCallback? onReviewPower;
 
   /// Actual APP title, including an empty string when the LCD uses a

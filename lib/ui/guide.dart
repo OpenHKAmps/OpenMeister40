@@ -179,7 +179,7 @@ final _topics = [
     'Amplifier setup and output power',
     'OpenMeister · Wired MIDI beta',
     'Reset APP defaults affects local options only. In Edit amplifier settings, select a MIDI channel and Omni mode, then tap Apply changes. The Global EQ switch changes the amp directly. Under Review amp defaults, choosing channel 1 with Omni on or Global EQ off applies that default immediately. OpenMeister checks settings before and after sending.\n\n'
-        'Global Power Soak needs a suitable cabinet. Check both ends of the cable and the physical Store light. Tap Turn on or Turn off to confirm the mode change, including a reset to the default. For a single output change, choose Set amplifier Power Soak, select a level and tap Set power. Keep Speaker Off without a cabinet. The jack indicator cannot verify the far end.',
+        'Global Power Soak needs a suitable cabinet. Check both ends of the cable and the physical Store light. Switching Global Power Soak or selecting its default applies immediately. To change the level, choose Set amplifier Power Soak and select a level. Keep Speaker Off without a cabinet. The jack indicator cannot verify the far end.',
   ),
   const GuideTopic(
     'Transfer or restore a bank',
@@ -242,7 +242,7 @@ String? _controllerNote(AmpParameter parameter) => switch (parameter.cc) {
   26 =>
     'The active modulation effect has 64 speed steps. CC 12 selects its type.',
   28 || 29 => 'The minimum level bypasses the effect.',
-  30 => 'Silent means Speaker Off. These sectors follow the H&K MIDI chart. Global Power Soak can override a preset. To change physical output, check the selected step and tap Set power. A knob drag cannot send CC 30.',
+  30 => 'Silent means Speaker Off. These sectors follow the H&K MIDI chart. Global Power Soak can override a preset. Selecting a physical output level applies it immediately. A knob drag cannot send CC 30.',
   31 => 'Selects the preamp channel within a tone. MIDI routing channels are set separately.',
   52 => 'The H&K MIDI guide gives conflicting switch directions. OpenMeister follows its range table. A zero effect level still bypasses modulation.',
   53 || 64 => 'The H&K MIDI guide lists 64 in both ranges. OpenMeister interprets it as On.',

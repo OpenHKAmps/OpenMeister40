@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Each selection applies one group. Power changes have a final confirmation.
+/// Each selection applies one group immediately.
 enum SettingsReview { edits, defaultRouting, defaultEq, defaultSoak }
 
 /// Show the official app's targets beside the last requested AMP report.
@@ -60,7 +60,7 @@ class AmpDefaults extends StatelessWidget {
         const Padding(
           padding: EdgeInsets.symmetric(horizontal: 24, vertical: 8),
           child: Text(
-            'Select a setting to apply it. Power changes require confirmation. Saved presets stay intact.',
+            'Select a setting to apply it immediately. Saved presets stay intact.',
           ),
         ),
         option(

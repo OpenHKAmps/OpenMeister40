@@ -36,7 +36,7 @@ enum SettingHelp {
   ),
   soak(
     'Global power soak',
-    'Use one output power setting across presets. Off uses each preset’s power setting. Changing this mode can enable speaker output. Keep Speaker Off without a cabinet. Check the cabinet before tapping Turn on or Turn off. Recheck reads the amp’s settings. The amp detects a plug at its speaker output. It cannot tell whether the other end is connected to a suitable cabinet.',
+    'Use one output power setting across presets. Off uses each preset’s power setting. Changing this mode can enable speaker output. Keep Speaker Off without a cabinet. Check the cabinet before switching modes. Recheck reads the amp’s settings. The amp detects a plug at its speaker output. It cannot tell whether the other end is connected to a suitable cabinet.',
   ),
   connection(
     'MIDI connection',
