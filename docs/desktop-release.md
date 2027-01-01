@@ -29,7 +29,7 @@ app="build/macos/Build/Products/Release/OpenMeister.app"
 bash "$tools/package_macos_beta.sh" "$app" "$out/OpenMeister40-$version-macOS-universal.zip"
 ```
 
-The beta packager checks the tag and both architectures, strips debug paths from the staged executable, adds font notices, applies an ad hoc signature and verifies the extracted app. Test both slices and opening a synthetic library in a disposable profile. Disclose the lack of notarization in the download notes. Developer ID releases have a separate, stricter signature check in `tool/check_macos.py --distribution` and require notarization and Gatekeeper testing.
+The beta packager checks the tag and both architectures, strips debug paths from the staged executable, adds font notices, applies an ad hoc signature and verifies the extracted app. Use a dedicated macOS desktop session for launch tests. A temporary app ID isolates stored data, but the tests still open and focus windows. Test both architectures with a synthetic library. Disclose the lack of notarization in the download notes. Developer ID releases have a separate, stricter signature check in `tool/check_macos.py --distribution` and require notarization and Gatekeeper testing.
 
 ## Linux packages
 
