@@ -100,6 +100,119 @@ void main() {
     }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
   }
 
+  scenario('routine settings checks are silent but retain the read lock', (
+    tester,
+    studio,
+    driver,
+  ) async {
+    driver.interrupted = 0;
+    await studio.midi.connect('A', 'A');
+    await tester.pump();
+    driver.writes.clear();
+    final amp = studio.amp;
+    final baseline = amp.config;
+    var notifications = 0;
+    studio.addListener(() => notifications++);
+    // A synchronous answer can arrive before the output driver releases.
+    await tester.pump(const Duration(seconds: 5));
+    expect(amp.config, same(baseline));
+    expect(notifications, 0);
+
+    driver.ignoreConfig = true;
+    await tester.pump(const Duration(seconds: 5));
+    expect(amp.busy, isTrue);
+    expect(amp.readingSettings, isTrue);
+    expect(amp.foregroundReading, isFalse);
+    expect(amp.foregroundBusy, isFalse);
+    expect(studio.enableLive, throwsStateError);
+    expect(() => amp.prepareMute(true), throwsStateError);
+    expect(notifications, 0);
+    driver.emit(driver.model.exchange(GmSysex.requestConfig()));
+    await tester.pump();
+    expect(amp.connectionCheck, isNull);
+    expect(amp.busy, isFalse);
+    expect(notifications, 0);
+    expect(driver.writes.map((e) => e.bytes), [
+      GmSysex.requestConfig(),
+      GmSysex.requestConfig(),
+    ]);
+  });
+
+  scenario('a matching status still resolves uncertain mute feedback', (
+    tester,
+    studio,
+    driver,
+  ) async {
+    driver.interrupted = 0;
+    await studio.midi.connect('A', 'A');
+    await tester.pump();
+    final amp = studio.amp;
+    final baseline = amp.config;
+    expect(amp.reportedMute, isFalse);
+    driver.emit([0xb0, 9, 127]);
+    expect(amp.reportedMute, isNull);
+    var changes = 0;
+    studio.addListener(() => changes++);
+    await tester.pump(const Duration(seconds: 5));
+    expect(amp.config, same(baseline));
+    expect(amp.reportedMute, isFalse);
+    expect(changes, 1);
+  });
+
+  scenario('an explicit status read can join a pending check', (
+    tester,
+    studio,
+    driver,
+  ) async {
+    driver.interrupted = 0;
+    await studio.midi.connect('A', 'A');
+    await tester.pump();
+    driver.ignoreConfig = true;
+    driver.writes.clear();
+    await tester.pump(const Duration(seconds: 5));
+    final amp = studio.amp;
+    expect(amp.connectionCheck, isNotNull);
+    final manual = amp.requestConfig();
+    expect(amp.foregroundReading, isTrue);
+    driver.emit(driver.model.exchange(GmSysex.requestConfig()));
+    await manual;
+    expect(amp.foregroundReading, isFalse);
+    expect(amp.busy, isFalse);
+    expect(driver.writes.single.bytes, GmSysex.requestConfig());
+  });
+
+  scenario('timed-out check drops a pending action without replay', (
+    tester,
+    studio,
+    driver,
+  ) async {
+    driver.interrupted = 0;
+    await studio.midi.connect('A', 'A');
+    await tester.pump();
+    driver.ignoreConfig = true;
+    driver.writes.clear();
+    await tester.pump(const Duration(seconds: 5));
+    final action = studio.waitForConnectionCheck().then(
+      (_) => studio.enableLive(),
+    );
+    final rejected = expectLater(action, throwsStateError);
+    await tester.pump(const Duration(seconds: 2));
+    await rejected;
+    expect(studio.midi.verifiedIdentity, isNull);
+    expect(studio.amp.live, isFalse);
+    driver.ignoreConfig = false;
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump();
+    expect(studio.midi.verifiedIdentity, isNotNull);
+    expect(studio.amp.live, isFalse);
+    expect(
+      driver.writes.every(
+        (w) => GmSysex.isReadRequest(w.bytes) || GmIdentity.isRequest(w.bytes),
+      ),
+      isTrue,
+    );
+  });
+
   scenario('all 11 native levels keep odd steps through Live and Revert', (
     tester,
     studio,

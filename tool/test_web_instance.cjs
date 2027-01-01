@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('playwright');
+const { checkWebPoll } = require('./check_web_poll.cjs');
 
 const read = file => fs.readFileSync(path.join(__dirname, '../web', file), 'utf8');
 const app = JSON.parse(read('manifest.json'));
@@ -155,6 +156,11 @@ async function checkBuiltEditor(browser) {
     serviceWorkers: 'block', viewport: { width: 1366, height: 850 },
   });
   try {
+    // Disable native MIDI throughout, including popups and reloads. Pages
+    // needing Web MIDI install their own synthetic navigator property.
+    await context.addInitScript(() => {
+      Object.defineProperty(Navigator.prototype, 'requestMIDIAccess', { value: undefined });
+    });
     await context.route('**/*', route => {
       const target = new URL(route.request().url());
       if (!target.href.startsWith(base.href)) return route.abort();
@@ -164,6 +170,7 @@ async function checkBuiltEditor(browser) {
       return route.fulfill({ path: file });
     });
     await checkBrowserAccess(context, base.href);
+    await checkWebPoll(context, base.href);
     const page = await context.newPage();
     await page.goto(base.href);
     await page.locator('#instance').waitFor({ state: 'detached' });

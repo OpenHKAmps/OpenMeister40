@@ -97,6 +97,10 @@ extension _DeviceDialogs on _RemoteState {
           !mounted) {
         return;
       }
+      if (studio.amp.connectionCheck != null &&
+          !await _afterConnectionCheck()) {
+        return;
+      }
       if (!identical(identity, midi.verifiedIdentity) ||
           route != midi.routeRevision ||
           generation != studio.amp.routeGeneration ||
@@ -158,7 +162,7 @@ extension _DeviceDialogs on _RemoteState {
         midi.allowsRecall &&
         amp.panelCurrent &&
         !amp.storeArmed &&
-        !amp.busy &&
+        !amp.foregroundBusy &&
         !studio.comparing &&
         !studio.storing;
     final generation = amp.routeGeneration;
@@ -214,8 +218,12 @@ extension _DeviceDialogs on _RemoteState {
   /// A program change can select a different output power. Both paths need
   /// fresh settings, the existing panel and a separate, explicit review.
   Future<void> _reviewOutput({int? slot, int? power}) async {
-    if (_outputPending) return;
     final amp = studio.amp;
+    if (_outputPending) return;
+    if (amp.connectionCheck != null) {
+      await studio.waitForConnectionCheck();
+      if (!mounted || _outputPending) return;
+    }
     final midi = studio.midi;
     final generation = amp.routeGeneration;
     final route = midi.routeRevision;
@@ -269,6 +277,9 @@ extension _DeviceDialogs on _RemoteState {
           ),
         );
         if (power == null || !mounted) return;
+        if (amp.connectionCheck != null && !await _afterConnectionCheck()) {
+          return;
+        }
         check();
       }
       await amp.requestConfig();
@@ -463,9 +474,11 @@ extension _DeviceDialogs on _RemoteState {
       ),
     );
     if (!mounted || review == null) return;
+    if (amp.connectionCheck != null && !await _afterConnectionCheck()) {
+      return;
+    }
     checkRoute();
-    // Reachability polls replace the report object even when all four
-    // bytes, including the speaker jack and other status bits, are unchanged.
+    // Compare the reviewed bytes, including jack and status bits.
     if (!listEquals(amp.config?.bytes, config.bytes)) {
       throw StateError('Settings changed. Read again.');
     }

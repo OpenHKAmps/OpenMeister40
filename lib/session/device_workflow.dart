@@ -132,6 +132,7 @@ extension DeviceWorkflow on Workstation {
       }
     }
 
+    if (amp.connectionCheck != null) await waitForConnectionCheck();
     check();
     await amp.requestBank();
     check();

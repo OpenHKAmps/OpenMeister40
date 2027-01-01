@@ -454,10 +454,18 @@ class Workstation extends ChangeNotifier {
     if (identity == null) return;
     _polling = true;
     try {
-      await amp.requestConfig(readTimeout: _probeTimeout);
+      await amp.checkConnection(readTimeout: _probeTimeout);
       if (route != midi.routeRevision ||
-          !identical(identity, midi.verifiedIdentity) ||
-          !amp.settingsTimedOut) {
+          !identical(identity, midi.verifiedIdentity)) {
+        return;
+      }
+      if (!amp.settingsTimedOut) {
+        // An identical reply still proves the link is alive while choosing a
+        // local Store destination, even though no widget notification fires.
+        if (amp.config != null) {
+          _storeExpiry?.cancel();
+          _storeExpiry = null;
+        }
         return;
       }
       if (_storePaused) {
@@ -474,6 +482,41 @@ class Workstation extends ChangeNotifier {
       notifyListeners();
     } finally {
       _polling = false;
+      // A program change can arrive while the reply is pending. Even a
+      // visually unchanged reply must unblock deferred route work.
+      if (route == midi.routeRevision) _resumeRouteChecks();
+    }
+  }
+
+  /// Finish the current check once, without delaying unrelated UI gestures.
+  /// No intent may move to another route, tone or Live session while waiting.
+  Future<void> waitForConnectionCheck() async {
+    final pending = amp.connectionCheck;
+    if (pending == null) return;
+    final route = midi.routeRevision;
+    final identity = midi.verifiedIdentity;
+    final generation = amp.routeGeneration;
+    final tone = amp.toneRevision;
+    final target = (
+      hardware,
+      comparing,
+      storing,
+      amp.live,
+      amp.channel,
+      amp.omni,
+    );
+    await pending;
+    if (route != midi.routeRevision ||
+        generation != amp.routeGeneration ||
+        !identical(identity, midi.verifiedIdentity) ||
+        amp.settingsTimedOut ||
+        amp.busy ||
+        amp.storeArmed ||
+        midi.storeArmed ||
+        tone != amp.toneRevision ||
+        target !=
+            (hardware, comparing, storing, amp.live, amp.channel, amp.omni)) {
+      throw StateError('AMP changed. Review the operation again.');
     }
   }
 
@@ -803,6 +846,7 @@ class Workstation extends ChangeNotifier {
     final date = now.toIso8601String();
     final Memory copy;
     if (hardware) {
+      if (amp.connectionCheck != null) await waitForConnectionCheck();
       if (amp.reading) throw StateError('A MIDI read is in progress.');
       final label = _routeLabel;
       await amp.requestBank();
