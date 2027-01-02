@@ -18,7 +18,7 @@ class _ComparisonPageState extends State<ComparisonPage> {
   final _scroll = ScrollController();
   String _query = '';
   bool _details = false;
-  bool _exact = false;
+  bool _exact = true;
   ChangeDirection _direction = ChangeDirection.all;
   ControlGroup _group = ControlGroup.all;
 

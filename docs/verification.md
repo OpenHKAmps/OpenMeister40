@@ -8,7 +8,7 @@ Short commit IDs identify historical test builds. Some are no longer in the loca
 
 The full Flutter suite passed. [Session tests](../test/wired_session_test.dart) and [editor tests](../test/device_dialogs_test.dart) used synthetic MIDI to check cached and single-slot reads, the comparison picker, edit retention and rejection of late replies. A reference alone left the current slot unconfirmed.
 
-The [compiled Chrome test](../tool/check_web_poll.cjs) used synthetic MIDI. A tap read slot 1 once. A three-second hold opened **Compare Memories** with a full bank. The test checked the text and pixels of both Gain columns. Switching to exact values, expanding or collapsing all rows and combining filters caused no further bank reads, writes or recalls.
+The [compiled Chrome test](../tool/check_web_poll.cjs) used synthetic MIDI. A tap read slot 1 once. A three-second hold opened **Compare Memories** with a full bank. The test checked both Gain columns for visible text and exact values on first expansion. Hiding and restoring exact values, expanding or collapsing all rows and combining filters caused no further bank reads, writes or recalls.
 
 [Comparison tests](../test/comparison_fields_test.dart) check direction at native precision, including levels that round to the same percentage. They distinguish switch states from numeric changes. [Widget tests](../test/bank_comparison_test.dart) cover arrows, On/Off badges, search, column alignment while scrolling and 320-pixel layouts with doubled text. These workflows have not been tested with a physical amp.
 

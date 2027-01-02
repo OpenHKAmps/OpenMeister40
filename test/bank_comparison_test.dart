@@ -92,7 +92,10 @@ void main() {
       );
       final collapsedHeight = tester.getSize(tile).height;
       await _tap(tester, first);
-      // The low bit changes the direction even when both sides round to 0%.
+      // The default view must distinguish values that both round to 0%.
+      expect(gain, findsOneWidget);
+      expect(changedGain, findsOneWidget);
+      await _tap(tester, find.text('Show exact values'));
       expect(find.text('0%'), findsNWidgets(2));
       expect(changedGain, findsNothing);
       await _tap(tester, find.text('Show exact values'));
@@ -241,7 +244,7 @@ void main() {
       find.descendant(of: values, matching: find.byType(Switch)),
       findsNothing,
     );
-    await _tap(tester, find.text('Show exact values'));
+    expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
     for (final (icon, color, level) in [
       (Icons.arrow_upward, const Color(0xff41d89c), 1),
       (Icons.arrow_downward, const Color(0xffff747d), 142),

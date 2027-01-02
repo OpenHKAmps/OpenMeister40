@@ -168,7 +168,7 @@ final _topics = [
   const GuideTopic(
     'Compare Memories filters and colors',
     'OpenMeister · Library and AMP',
-    'Compare Memories is read-only. A green up arrow means the value on the right is higher. A red down arrow means lower. Hover or press and hold to see the difference. Levels use native precision even when percentages match. Turn on Show exact values to see the stored steps. This setting is off by default.\n\n'
+    'Compare Memories is read-only. A green up arrow means the value on the right is higher. A red down arrow means lower. Hover or press and hold to see the difference. Levels use native precision even when percentages match. Show exact values is on by default. Turn it off to hide the stored steps beside the percentages.\n\n'
         'Noise Gate, Boost and FX loop show gray for Off and blue for On. Channel changes and switches to or from Silent have no direction.\n\n'
         'Use All changes to filter by Increased, Decreased and Other. Open All controls to choose Amp (including Boost and Noise Gate), EQ, Effects (including FX loop), Power Soak or Details (names, authors and reserved bits). Fields must match both filters. Search the remaining slots. Expand all and Collapse all affect only matching slots.',
   ),

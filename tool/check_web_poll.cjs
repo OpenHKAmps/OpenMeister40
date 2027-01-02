@@ -206,11 +206,8 @@ async function checkWebCompare(context, href) {
   await page.getByRole('heading', { name: 'Compare Memories', exact: true }).waitFor();
   const first = button(/\b1A\b.*#1\b/);
   const exact = page.getByRole('switch', { name: 'Show exact values' });
-  assert.equal(await exact.isChecked(), false);
+  assert.equal(await exact.isChecked(), true);
   await first.click();
-  await page.getByRole('group', { name: /^Gain 40% 50%/ }).waitFor();
-  assert.doesNotMatch(await snapshot(), /\/255/);
-  await exact.click();
   // Flutter groups the selectable rows under a single accessible name.
   const details = page.getByRole('group', { name: /^Gain 40% \(101\/255\) 50% \(127\/255\)/ });
   await details.waitFor();
@@ -239,6 +236,13 @@ async function checkWebCompare(context, href) {
 
   // Changing display options must not issue another bank request.
   const reads = await page.evaluate(() => window.fixture.banks);
+  await exact.click();
+  await page.getByRole('group', { name: /^Gain 40% 50%/ }).waitFor();
+  assert.equal(await exact.isChecked(), false);
+  assert.doesNotMatch(await snapshot(), /\/255/);
+  await exact.click();
+  await details.waitFor();
+  assert.equal(await exact.isChecked(), true);
   await button('Expand all').click();
   await page.getByRole('group', { name: /^Gain 0% / }).first().waitFor();
   await button('Collapse all').click();

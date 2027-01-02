@@ -66,7 +66,7 @@ In Library, choose **Compare with active** from another memory’s menu. The mem
 
 The view is read-only. Each slot shows how many fields differ. Expand it to compare the right column with the left.
 
-- A green up arrow means the value on the right is higher. A red down arrow means lower. Hover or press and hold for the difference. Levels are compared at native precision even when percentages match. **Show exact values** is off by default. Turn it on to see the stored steps.
+- A green up arrow means the value on the right is higher. A red down arrow means lower. Hover or press and hold for the difference. Levels are compared at native precision even when percentages match. **Show exact values** is on by default. Turn it off to hide the stored steps beside the percentages.
 - Noise Gate, Boost and FX loop show **Off** in gray and **On** in blue. Channel changes and switches to or from **Silent** have no direction.
 - **All changes** filters by **Increased**, **Decreased** or **Other**. **All controls** groups fields under **Amp** (including Boost and Noise Gate), **EQ**, **Effects** (including FX loop), **Power Soak** and **Details** (names, authors and reserved bits). A field must match both filters.
 
