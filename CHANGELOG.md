@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.0.0-beta.5
 
-These changes apply to the desktop and web editors built from source.
+These changes apply to macOS, Linux and the web editor.
 
 - [Store and Restore](docs/device-controls.md#store-or-restore) now save the source Power Soak level even when it differs from the AMP slot. The wired confirmation lists each affected slot and its old and new levels.
 - [Compare a single AMP preset](docs/editor.md#compare-presets) without losing edits, even when the current slot is unknown. Hold Compare to check all 128 slots.
