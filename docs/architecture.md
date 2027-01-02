@@ -35,7 +35,7 @@ A preset has three representations. The binary archive carries fractional values
 
 Native storage uses application support files and atomic replacement. Web storage uses IndexedDB on the current origin. Memory contents use a versioned JSON envelope, Base64 archive, optional exact SysEx and SHA-256 corruption check. This is local storage without encryption or authentication. Conflicting revisions fail instead of silently losing the other window's changes. Export a separate copy before clearing browser data or removing the app.
 
-The editor shows the [amp-reported position](protocol.md#stored-and-live-data) separately from `slotKnown`. A program report or deliberate preview supplies a slot. It suppresses slot-specific comparison and the implicit Store target while the slot is unknown. See [editor replay](probe-analysis.md#editor-replay).
+The editor tracks the [amp-reported position](protocol.md#stored-and-live-data) separately from `slotKnown`. After model identification, the reported position can supply a comparison reference or the starting point for a deliberate [panel selection](editor.md#browse-banks-and-presets). It never selects an implicit Store target. See [editor replay](probe-analysis.md#editor-replay).
 
 After reconnecting, Workstation uses the newest explicit backup with a matching route digest for comparison. The digest identifies the port pair or WMI address. The same route can lead to another amplifier. Imported banks and ordinary copies lack the capture record needed for this selection.
 

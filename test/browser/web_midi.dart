@@ -209,7 +209,7 @@ void main() {
     expect(transport.allowsRecall, isFalse);
     expect(transport.allowsPower, isFalse);
     expect(transport.allowsSpeakerOff, isTrue);
-    expect(transport.allowsPowerTransfer, isFalse);
+    expect(transport.allowsReservedTransfer, isFalse);
     Future<void> verify(PhysicalOperation operation) async {
       final permit = transport.prepareWrite([operation.message]).authorize();
       try {
@@ -240,7 +240,7 @@ void main() {
     await verify(studio.amp.prepareRecall(93, verifyPanel: true));
     expect(studio.amp.slot, 93);
     expect(studio.amp.slotKnown, isTrue);
-    expect(transport.allowsPowerTransfer, isFalse);
+    expect(transport.allowsReservedTransfer, isFalse);
     // External PC and its stored record must be followed by read-only
     // resynchronization. The stored EQ and power are deliberately different.
     final start = requests.length;

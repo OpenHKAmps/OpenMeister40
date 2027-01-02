@@ -4,6 +4,67 @@
 
 Short commit IDs identify historical test builds. Some are no longer in the local Git history after consolidation.
 
+## Compare checks
+
+The full Flutter suite passed. [Session tests](../test/wired_session_test.dart) and [editor tests](../test/device_dialogs_test.dart) used synthetic MIDI to check cached and single-slot reads, the comparison picker, edit retention and rejection of late replies. A reference alone left the current slot unconfirmed.
+
+The [compiled Chrome test](../tool/check_web_poll.cjs) used synthetic MIDI. A tap read slot 1 once. A three-second hold opened **Compare Memories** with a full bank. The test checked both Gain columns for visible text and exact values on first expansion. Hiding and restoring exact values, expanding or collapsing all rows and combining filters caused no further bank reads, writes or recalls.
+
+[Comparison tests](../test/comparison_fields_test.dart) check direction at native precision, including levels that round to the same percentage. They distinguish switch states from numeric changes. [Widget tests](../test/bank_comparison_test.dart) cover arrows, On/Off badges, search, column alignment while scrolling and 320-pixel layouts with doubled text. These workflows have not been tested with a physical amp.
+
+## GM36 import review
+
+The [picker tests](../test/gm36_memory_import_test.dart) check both wattage rows, screen reader labels and access to both actions at 360 × 480. In Chrome, **Cancel** left the library list unchanged. **Import copy** added a synthetic GM36 bank as a Deluxe 40 library that remained available after reload. Neither action requested MIDI access.
+
+## Official app re-import on Mac
+
+On January 1, 2027, GM40Remote 1.1.1 (build 25022702), the official iPad app running on macOS, opened a synthetic `.gm40memory` file through Launch Services with USB MIDI disconnected. The production codecs generated a GM36 bank, converted it to GM40 and converted that copy back to GM36. Each official app received its own format.
+
+The official app saved a new archive in Documents. Its bytes differed, but resolving the keyed archive references and comparing typed values showed **zero differences** across all 128 slots and library fields. The fixture included named presets, author credits, four channels, all five Power Soak positions, a writable bank and active slot 47. OpenMeister40 decoded the saved file and matched the source tones and metadata.
+
+In headless Chrome, OpenMeister40 also imported the official GM36Remote save through **Library → Import**. The converted library remained available after reloading.
+
+### Official edit and Share export
+
+With MIDI disconnected, the same official app edited the synthetic bank in APP mode. Slot 2 gained Boost. All other presets were unchanged. **Library → Share → Save** produced a file identical byte for byte to the edited archive in Documents.
+
+OpenMeister40 imported this export in headless Chrome and retained the bank after reload. Its production codec independently decoded the Share file and re-encoded it. All typed fields, including the active slot, names, author credits and 128 preset records, matched after resolving object references.
+
+This checks one writable bank on macOS. Exchange on a physical iPad, protected libraries and amplifier behavior remain separate checks. The private evidence folder `reimport-20270101` contains the inputs, official saves, Share exports, comparisons and hashes.
+
+## Factory bank and native controls
+
+The [Chrome test](../tool/check_web_poll.cjs) used a simulated MIDI port in the compiled web editor. It read the factory bank twice and verified that the second read detected the duplicate.
+
+On January 1, 2027 a headless CoreMIDI probe identified one wired Deluxe 40 running firmware 1.16. These tests used the physical amp. The editor UI and disconnect cases used synthetic peers. No factory or user presets are included in this repository.
+
+| Check | Observed result |
+| --- | --- |
+| Factory read | Two separate factory requests returned the same 4,096 payload bytes. The 4,108-byte replies passed framing and checksum checks. The production codec decoded and re-encoded all 128 records exactly with their original bytes as bases. Seventy slots equaled the user bank on this unit. The user bank, panel and configuration matched before and after. |
+| MIDI Learn | Native field 80 at 127 then 0 echoed both values. Configuration byte 2 went from hex 24 to 25 to 24. The panel and user bank stayed identical. No Program Change was sent during Learn. |
+| Native Store | Field 16 at 127 stored the current 32-byte tone in slot 1 (1A) on both trials. Only that slot changed. The second trial also recorded an addressed report and a field 16 notification with value 0. The original addressed record was restored after each trial, acknowledged, read individually and checked against two identical full-bank reads. |
+| Footswitch | Sending only the companion for 24B (member 05, field 90, value 93) left the 1A panel and settings unchanged. This does not test an FSM-432. |
+| Delay precision | CC4/CC36 pairs 55/0, 55/64, 56/63, 56/127, 56/0 and 57/64 produced native codes 110, 111, 112, 113, 112 and 115. Only delay data and checksum changed in panel replies. |
+| Modified flag | Restoring native delay code 33 reproduced the original panel. Status byte 3 still read hex 03 instead of 01. The second native Store cleared bit 1. After addressed recovery the original user bank, panel and settings all matched. |
+
+[Guide tests](../test/guide_test.dart) cover factory reads, restricted amp states and separate results for reset and preset searches. [Session tests](../test/session_test.dart) also check the six measured delay pairs and synthetic FSM echoes across 128 slots.
+
+[Session tests](../test/wired_session_test.dart) cover factory reads without activating the reference, replacing the user bank or changing the comparison baseline. [Status tests](../test/device_dialogs_test.dart) inject menu, test and power failure flags. These four conditions have no physical confirmation.
+
+## Current confirmation workflow
+
+[Compiled Chrome checks](../tool/check_web_poll.cjs) start at a simulated 1B. PRESET UP recalls 1C, BANK UP stages 2C without sending a Program Change, and D recalls 2D. The tests verify the two program numbers, the indicated letter and the absence of a recall prompt. These gestures have not been tested on a physical amp.
+
+See [when the editor asks for confirmation](editor.md#when-the-editor-asks-for-confirmation) for the triggers and choices.
+
+The [browser test](../tool/test_web_instance.cjs) imports a synthetic reference through the catalogue and checks for a source notice without a confirmation dialog. The [simulator test](../test/device_dialogs_test.dart) restores one slot and a full bank directly. Copying a stored tone into APP still requires confirmation.
+
+[Simulated wired tests](../test/device_dialogs_test.dart) cover direct Power Soak, Speaker Off and Global Power Soak actions, the preset list’s Preview and Recall choices, cancellation, stale connections and protected backups. For Store and Restore they check that one confirmation shows each affected slot and both Power Soak levels. They also check that reserved-bit changes block the whole transfer. [Manage tests](../test/library_view_test.dart) cover direct draft edits and Undo, including recovery of a displaced final slot. They also check that Save on exit commits the reviewed changes once and keeps failed edits available for retry. The revised controls have not been tested on a physical amplifier.
+
+The [browser test](../tool/check_web_poll.cjs) uses synthetic Web MIDI to store an APP preset in 1B with a change from 5 W to Speaker Off. Cancel writes nothing. Store writes only 1B and verifies all 128 presets without sending a live Power Soak or Program Change command. The [review layout tests](../test/transfer_review_test.dart) cover all 128 changed levels in one scrollable dialog with the actions visible.
+
+On January 1, 2027, static analysis and all 877 host tests passed on macOS, including the updated Compare and preset controls. Release builds compiled for universal macOS, Linux ARM64 and web. The macOS signature check passed. Headless Chrome exercised the compiled editor with synthetic MIDI. The earlier Linux ARM64 run of 69 focused tests predates the direct power controls. The results below describe earlier builds.
+
 ## Desktop package checks
 
 [Beta 1.0.0-beta.4](https://github.com/OpenHKAmps/OpenMeister40/releases/tag/v1.0.0-beta.4) is the first desktop download. All seven public downloads matched their local sizes and SHA-256 hashes. See [installation](../README.md#install) and [packaging](desktop-release.md).
@@ -19,6 +80,8 @@ The [compiled Chrome check](../tool/check_web_poll.cjs) uses synthetic Web MIDI 
 
 [Widget tests](../test/device_dialogs_test.dart) verify that a manual read keeps the panel at full size while showing progress. [Session tests](../test/wired_session_test.dart) exercise a simulated connection. The wired tests include a silent cable, Store expiry and recovery without replaying edits.
 
+The [connection and mute tests](../test/device_dialogs_test.dart) use simulated MIDI. Two empty scans leave the controls clear and the connection bar updates when a device appears. A matching mute readback updates the lamp without a success message. Errors and an interrupted Live session still get a separate notice.
+
 ### Earlier unpublished desktop candidates
 
 The following results apply only to local packages from [the 1.0.0-beta.3 source tag](https://github.com/OpenHKAmps/OpenMeister40/tree/v1.0.0-beta.3) using Flutter 3.50.4. Those desktop packages were never published. These package checks did not contact an amp. See the separate wired Deluxe 40 results below.
@@ -31,7 +94,7 @@ The following results apply only to local packages from [the 1.0.0-beta.3 source
 ## Official app comparison, December 31, 2026
 
 - **Static inspection.** [GM40Remote 1.1.1 (25022702)](research.md#installed-app-inspection) supplied the document identifier, MIME type, editor behavior and protocol evidence. Both Apple targets import the declared type. [All 90 local factory records](research.md#installed-factory-tables) matched by name and 16-byte representation. No reference data ships in the editor.
-- **File exchange.** The [archive check](libraries.md) compared all 13 pinned artist libraries and a synthetic Apple Foundation archive after Dart re-export. All 14 graphs matched and Foundation decoded every export. No official app import or re-export was observed.
+- **File exchange.** The [archive check](libraries.md) compared all 13 pinned artist libraries and a synthetic Apple Foundation archive after Dart re-export. All 14 graphs matched and Foundation decoded every export. That check did not use the official app. The [January 1 Mac test](#official-app-re-import-on-mac) covered a separate synthetic library.
 - **Library actions.** [Manager tests](../test/library_view_test.dart) cover occupied and empty destinations, cancellation, duplicate titles and credits. [Save and reopen](../test/managing_metadata_test.dart) checks archive metadata. [Multiple selection](../test/memory_selection_test.dart) covers stale choices, cancellation and recovery. [Export tests](../test/backup_fidelity_test.dart) decode generated ZIP members and compare portable archives. A mobile share sheet was not exercised.
 - **Simulated MIDI.** [Effect feedback](../test/session_feedback_test.dart) and [wired route](../test/wired_session_test.dart) tests cover all three level and switch pairs, overlapping sweeps, a newer switch event, missing or late replies, drafts and disconnects. A sweep causes at most one deferred settings request after it settles. [Tap tempo](../test/tap_tempo_test.dart) and [comparison markers](../test/workstation_test.dart) have independent tests.
 - **Store.** APP and Simulator recalled all eight bypass combinations with the original native levels on enabled effects. [A simulated wired review](../test/gm40_bank_commands_test.dart) verified the selected slot and protected source. No physical bypassed Store was attempted.
@@ -102,7 +165,7 @@ The [editor tests](../test/device_dialogs_test.dart) cover the reported address,
 
 ## Display and MIDI settings
 
-[Simulated wired tests](../test/device_dialogs_test.dart) exercise separate Global EQ and Global Power Soak reviews, cancellation, the speaker interlock, preservation of unrelated bits and readback. The [wired follow-up](#december-30-wired-follow-up) checked both mode changes through the headless Workstation. The confirmation UI still has synthetic coverage only.
+[Simulated wired tests](../test/device_dialogs_test.dart) exercise direct Global EQ and Global Power Soak switches, the speaker interlock, preservation of unrelated bits and readback. The [wired follow-up](#december-30-wired-follow-up) checked both mode changes through the headless Workstation. The switches have only been tested with synthetic MIDI.
 
 On a firmware 1.16 Deluxe 40 with no cabinet reported by the operator, two consecutive configuration reads returned a clear candidate jack bit while the panel reported Speaker Off. After the operator powered up for the 16 Ω mono cabinet test on December 30, 2026, a passive CoreMIDI listener observed a configuration report and a panel report. Two subsequent read-only configuration requests returned the same payload as the first report (hex `10 00 24 01`). All three checksums passed. Byte 3 bit 0 was set in all three. The listener cannot establish whether another client requested the first report.
 
@@ -261,7 +324,7 @@ On December 30, 2026 (December 31 UTC), a headless macOS host used the productio
 
 Each pass used two matching backup reads, a fresh bank check, an addressed check before each write, a checksummed 13-byte ACK, an exact addressed readback and a complete final bank read. Both journals recorded 128 verified slots. A separate check of the recorded traffic confirmed all 256 writes and readbacks in order. ACKs arrived 32.1–42.6 ms after dispatch on this setup. The harness added pacing between requests.
 
-The final unsaved tone at 24B, 20 W and the full settings report matched the start, including the previously set modified flag. No power, global setting or program change was sent. This verifies an uninterrupted restore on one unit. The packaged confirmation UI, persistence after power cycling and physical interruption recovery remain unverified.
+The final unsaved tone at 24B, 20 W and the full settings report matched the start, including the previously set modified flag. The test kept the Power Soak level of every stored preset unchanged and sent no power, global setting or program change. This verifies an uninterrupted restore on one unit. The packaged confirmation UI, persistence after power cycling and physical interruption recovery remain unverified.
 
 The [synthetic round trip](../test/wired_store_policy_test.dart) exercises both passes without a physical port. A separate rehearsal stopped on a negative ACK and a conflicting preflight. The [earlier single-slot replay](command-replay.md#store-and-restore-replay) covers a different test.
 
@@ -278,7 +341,7 @@ A first 5 W change took effect but verification stopped on an unexpected paramet
 
 The final status read succeeded after each command. Paired bank reads before and after the four commands matched byte for byte across all 128 slots. No Store command was sent. At 1A, Resonance and Presence had moved from 100 and 215 to 99 and 214. The same values remained at 24B. A separate native correction restored the two original values. Two further panel reads matched the exact starting tone. The modified bit was set after correction. The [follow-up](#global-eq-across-recalls) isolated the change from the editor and CC30.
 
-For recall and power changes, the [confirmation UI](../test/device_dialogs_test.dart) and [Chrome Web MIDI path](../test/browser/web_midi.dart) used synthetic devices. [Session tests](../test/wired_recall_power_test.dart) cover all five steps, conflicting reports, cable status changes and interrupted readback. The headless hardware run did not measure audio or actual output power.
+For recall and power changes, the [editor controls](../test/device_dialogs_test.dart) and [Chrome Web MIDI path](../test/browser/web_midi.dart) used synthetic devices. [Session tests](../test/wired_recall_power_test.dart) cover all five steps, conflicting reports, cable status changes and interrupted readback. The headless hardware run did not measure audio or actual output power.
 
 ## Global EQ across recalls
 

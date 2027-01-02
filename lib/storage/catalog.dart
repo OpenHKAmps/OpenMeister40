@@ -40,8 +40,28 @@ final class BankCapture {
 /// An immutable backup may also retain the exact incoming MIDI frame.
 /// Always edit a duplicate. This preserves the original even across restarts.
 class Memory {
-  Memory(this.library, {this.backup = false, Uint8List? dump, this.capture})
-    : dump = dump == null ? null : _verifyBackup(library, backup, dump) {
+  Memory(
+    this.library, {
+    this.backup = false,
+    Uint8List? dump,
+    this.capture,
+    Uint8List? factoryReport,
+  }) : dump = dump == null ? null : _verifyBackup(library, backup, dump),
+       factoryReport = factoryReport == null
+           ? null
+           : Uint8List.fromList(factoryReport).asUnmodifiableView() {
+    if (this.factoryReport case final report?) {
+      final frame = GmSysex.decode(report);
+      if (backup ||
+          !library.readOnly ||
+          frame.command != 0x51 ||
+          !frame.factoryBank.indexed.every(
+            (entry) =>
+                mapEquals(entry.$2.values, library.presets[entry.$1].toSysex()),
+          )) {
+        throw const FormatException('Factory report and reference differ');
+      }
+    }
     if (capture != null && dump == null) {
       throw const FormatException('A capture requires a full bank report');
     }
@@ -72,6 +92,9 @@ class Memory {
   final bool backup;
   final Uint8List? dump;
 
+  /// Retain the exact factory report separately from restorable user dumps.
+  final Uint8List? factoryReport;
+
   /// Absent for legacy records, copies, imports and transfer preflights.
   final BankCapture? capture;
 
@@ -80,6 +103,7 @@ class Memory {
       'version': 1,
       'backup': backup,
       'library': base64Encode(library.encode()),
+      if (factoryReport != null) 'factoryReport': base64Encode(factoryReport!),
       if (dump != null) 'sysex': base64Encode(dump!),
       if (capture != null) 'capture': capture!.toJson(),
     });
@@ -99,6 +123,9 @@ class Memory {
     return Memory(
       Gm40Library.decode(base64Decode(row['library'])),
       backup: row['backup'],
+      factoryReport: row['factoryReport'] == null
+          ? null
+          : base64Decode(row['factoryReport']),
       dump: row['sysex'] == null ? null : base64Decode(row['sysex']),
       capture: row['capture'] == null
           ? null
@@ -252,6 +279,7 @@ class Catalog extends ChangeNotifier {
               source.library.copyWith(name: title),
               backup: source.backup,
               dump: source.dump,
+              factoryReport: source.factoryReport,
               capture: source.capture,
             );
       await add(memory, activate: activate);
@@ -289,6 +317,7 @@ class Catalog extends ChangeNotifier {
       source.library.copyWith(readOnly: true),
       backup: source.backup,
       dump: source.dump,
+      factoryReport: source.factoryReport,
     );
     return _add(key, memory, false);
   }

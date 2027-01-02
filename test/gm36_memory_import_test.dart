@@ -50,8 +50,36 @@ void main() {
         pick: () async => _PickerFile(bytes),
       );
       await tester.pumpAndSettle();
-      expect(find.textContaining('18 W becomes 20 W'), findsOneWidget);
-      expect(find.textContaining('36 W becomes 40 W'), findsOneWidget);
+      expect(find.text('Power Soak changes'), findsOneWidget);
+      expect(
+        find.textContaining('a read-only library', findRichText: true),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Speaker Off, 1 W and 5 W'), findsOneWidget);
+      expect(find.bySemanticsLabel('18 W becomes 20 W'), findsOneWidget);
+      expect(find.bySemanticsLabel('36 W becomes 40 W'), findsOneWidget);
+      final first = tester.getCenter(find.text('18 W'));
+      final second = tester.getCenter(find.text('36 W'));
+      final mapped = tester.getCenter(find.text('20 W'));
+      expect(first.dy, lessThan(second.dy));
+      expect(first.dx, closeTo(second.dx, 1));
+      expect(mapped.dy, closeTo(first.dy, 1));
+      expect(mapped.dx, greaterThan(first.dx));
+      final last = tester.getCenter(find.text('40 W'));
+      expect(last.dy, closeTo(second.dy, 1));
+      expect(last.dx, closeTo(mapped.dx, 1));
+      expect(tester.takeException(), isNull);
+      if (!accept) {
+        // Even in a short, narrow window the rows scroll above both actions.
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        await tester.binding.setSurfaceSize(const Size(360, 480));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('40 W'));
+        await tester.pumpAndSettle();
+        expect(find.text('Cancel').hitTestable(), findsOneWidget);
+        expect(find.text('Import copy').hitTestable(), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
       await tester.tap(find.text(accept ? 'Import copy' : 'Cancel'));
       await tester.pumpAndSettle();
       final memory = await result;

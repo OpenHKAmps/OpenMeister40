@@ -100,6 +100,86 @@ void main() {
     }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
   }
 
+  scenario('factory import validates and isolates the read-only reference', (
+    tester,
+    studio,
+    driver,
+  ) async {
+    final request = GmSysex.requestFactoryBank();
+    expect(request, [240, 0, 32, 68, 0, 16, 0, 9, 0, 17, 28, 247]);
+    expect(GmSysex.isReadRequest(request), isTrue);
+    await expectLater(studio.importFactoryPresets(), throwsStateError);
+    driver.interrupted = 0;
+    await studio.midi.connect('A', 'A');
+    await tester.pump();
+    await studio.amp.requestBank();
+    final user = studio.amp.bankDump!.toList();
+    final active = studio.catalog.current;
+    final before = studio.amp.rawValues;
+    final reply = user.toList();
+    reply[9] = 0x51;
+    reply[11] ^= 1;
+    reply[4106] ^= 0x11;
+    final frame = GmSysex.decode(reply);
+    expect(frame.factoryBank, hasLength(128));
+    expect(() => frame.bank, throwsStateError);
+    expect(GmSysex.isReadRequest(reply), isFalse);
+    expect(() => GmSysex.decode([...reply]..[11] ^= 1), throwsFormatException);
+    final malformed = [...reply]
+      ..[10] ^= 2
+      ..[4106] ^= 2;
+    expect(() => GmSysex.decode(malformed), throwsFormatException);
+    driver.writes.clear();
+    driver.onWrite = (bytes) {
+      expect(bytes, request);
+      driver.emit(user);
+      driver.emit(reply);
+    };
+    expect(await tester.runAsync(studio.importFactoryPresets), isTrue);
+    expect(await studio.importFactoryPresets(), isFalse);
+    expect(driver.writes, hasLength(2));
+    expect(studio.catalog.current, same(active));
+    final reference = studio.catalog.references.single;
+    expect(reference.readOnly, isTrue);
+    final saved = studio.catalog.items.singleWhere(
+      (m) => m.factoryReport != null,
+    );
+    final reopened = Memory.parse(saved.serialize());
+    expect(reopened.factoryReport, reply);
+    expect(reopened.dump, isNull);
+    expect(reopened.backup, isFalse);
+    expect(
+      () => Memory(reference, factoryReport: Uint8List.fromList(user)),
+      throwsFormatException,
+    );
+    final otherFactory = [...reply]
+      ..[11] ^= 1
+      ..[4106] ^= 1;
+    expect(
+      () => Memory(reference, factoryReport: Uint8List.fromList(otherFactory)),
+      throwsFormatException,
+    );
+    expect(reference.presets.first.toSysex(), frame.factoryBank.first.values);
+    expect(studio.amp.rawValues, before);
+    expect(studio.amp.bankDump, user);
+    expect(studio.previous, isNull);
+  });
+
+  test(
+    'a late factory reply cannot populate either bank after disconnect',
+    () async {
+      final amp = AmpSession();
+      addTearDown(amp.dispose);
+      final gate = Completer<void>();
+      amp.connect((_) => gate.future);
+      final pending = amp.readFactoryBank();
+      amp.disconnect();
+      gate.complete();
+      await expectLater(pending, throwsStateError);
+      expect(amp.bankDump, isNull);
+    },
+  );
+
   scenario('routine settings checks are silent but retain the read lock', (
     tester,
     studio,
@@ -601,6 +681,72 @@ void main() {
     });
   }
 
+  scenario('an addressed Compare does not interrupt Live or select a slot', (
+    tester,
+    studio,
+    driver,
+  ) async {
+    driver.interrupted = 0;
+    driver.model.exchange([0xc0, 93]);
+    await studio.midi.connect('A', 'A');
+    await tester.pump();
+    studio.enableLive();
+    final original = studio.amp.rawValues;
+    final identity = studio.midi.verifiedIdentity;
+    driver.writes.clear();
+    await studio.compare();
+    expect(studio.comparisonSlot, 93);
+    expect(studio.slotKnown, isFalse);
+    expect(studio.amp.live, isTrue);
+    expect(studio.midi.verifiedIdentity, same(identity));
+    expect(studio.arm, throwsStateError);
+    await studio.compare();
+    expect(studio.rawValues, original);
+    expect(studio.amp.live, isTrue);
+    expect(driver.writes.single.bytes, GmSysex.requestPreset(93));
+  });
+
+  for (final action in [
+    'edit',
+    'exit',
+    'switch APP',
+    'program',
+    'disconnect',
+  ]) {
+    scenario('a delayed compare reply cannot undo $action', (
+      tester,
+      studio,
+      driver,
+    ) async {
+      driver.interrupted = 0;
+      await studio.midi.connect('A', 'A');
+      await tester.pump();
+      driver.writes.clear();
+      driver.onWrite = (_) {};
+      final pending = studio.compare();
+      await tester.pump();
+      expect(driver.writes.single.bytes, GmSysex.requestPreset(0));
+      switch (action) {
+        case 'edit':
+          studio.edit(56, 40);
+        case 'exit':
+          await studio.compare();
+        case 'switch APP':
+          studio.switchMemory();
+        case 'program':
+          driver.emit([0xc0, 4]);
+        case 'disconnect':
+          await studio.midi.disconnect();
+      }
+      driver.emit(driver.model.exchange(GmSysex.requestPreset(0)));
+      await pending;
+      expect(studio.comparing, isFalse);
+      expect(studio.comparisonSlot, isNull);
+      if (action == 'edit') expect(studio.values[56], 40);
+      if (action == 'program') expect(studio.amp.pendingProgram, 4);
+    });
+  }
+
   for (final manualSlot in [23, 38]) {
     scenario('conflicting automatic PC read then manual panel $manualSlot', (
       tester,
@@ -632,7 +778,7 @@ void main() {
         expect(studio.amp.panelSlotHint, isNull);
       } else {
         expect(studio.amp.panelSlotHint, 38);
-        expect(studio.compare, throwsStateError);
+        expect(studio.compareTarget, 38);
       }
     });
   }

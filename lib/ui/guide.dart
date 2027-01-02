@@ -24,13 +24,13 @@ final _topics = [
     'Connect MIDI or try the simulator',
     'OpenMeister · Getting started',
     'Open Global Settings → Midi channel → MIDI connection. On compact screens, with enlarged text or while connected, choose MIDI connection directly in Global Settings.\n\n'
-        'To practice with a virtual amp, type simsim and press Enter in the MIDI connection dialog, outside any text field. Select Simulator to disconnect physical MIDI and try backup and restore with sample presets. Closing the dialog hides the shortcut again.',
+        'To practice with a virtual amp, type simsim and press Enter in the MIDI connection dialog, outside any text field. Select Simulator to disconnect physical MIDI and try backup and restore with sample presets. Transfer replaces the simulator bank immediately. Use Compare first to inspect differences. Closing the dialog hides the shortcut again.',
   ),
   const GuideTopic(
     'Monitor a wired amplifier',
     'OpenMeister · Experimental hardware support',
     'Choose Connect amp above the editor. Use a two-way interface that passes SysEx. In a supported browser, allow MIDI and SysEx access. To choose ports manually, open MIDI connection, choose Find MIDI devices, select Input from amp and Output to amp, then Connect MIDI.\n\n'
-        'Confirm the ports and amp. In Global Settings, use Read current tone and Read amp settings. Keep Live edits off, avoid Global Mute and decline other changes for read-only use.\n\n'
+        'Confirm the ports and amp. In Global Settings, use Read current tone and Read amp settings. For read-only use, keep Live edits off and use only the read and comparison controls.\n\n'
         'If the interface disconnects or the wired amp stops replying, the bar counts down five seconds before each of three retries. Disconnect cancels the countdown. If Connection lost appears, check both MIDI cables and choose Retry.',
   ),
   const GuideTopic(
@@ -44,6 +44,7 @@ final _topics = [
     'OpenMeister · Wired MIDI beta',
     'Save any draft you want to keep first. Enabling Live edits discards unsent Monitor edits and restores the last known amp values in the editor.\n\n'
         'Turn down Master and check the physical Store light is off. Read the current tone and enable Live edits in Global Settings. AMP edits now affect the sound. The 21 Live controls include Clean, Crunch, Lead and Ultra through the channel selector.\n\n'
+        'If the amp reports an open MIDI menu or global menu, test mode or power failure, Live turns off. Check the amp and wait for the status to clear before enabling Live again.\n\n'
         'On one amp with firmware 1.16, tests exercised 25 of 25 manual controllers. A separate MIDI check covered all five Power Soak settings. All 128 presets were changed and restored on that amp. Two final reads matched the original bank. Audio and recovery after an interruption remain unverified.',
   ),
   const GuideTopic(
@@ -55,7 +56,7 @@ final _topics = [
   const GuideTopic(
     'Bank and preset numbers',
     'Amplifier manual 1.3 · §§2.2–2.4',
-    'There are 32 banks of four sounds. Bank 1 holds presets 1–4 and bank 32 holds 125–128. A, B, C and D select the four slots in order. BANK previews a bank and blinks the pending letter until you choose A–D. PRESET steps from the displayed position. Both wrap at the ends. AMP 24B means the amp reports bank 24, button B (preset 94). The live tone can differ from the stored preset. To store, choose a destination explicitly. A MIDI program change normally recalls a sound. If Store is armed on the amp, a program change can overwrite the destination.',
+    'There are 32 banks of four sounds. Bank 1 holds presets 1–4 and bank 32 holds 125–128. A, B, C and D select the four slots in order. BANK stages a bank and blinks the pending letter until you choose A–D. PRESET steps from the displayed position. Both wrap at the ends. AMP 24B means the amp reports bank 24, button B (preset 94). The live tone can differ from the stored preset. To store, choose a destination explicitly. A MIDI program change normally recalls a sound. If Store is armed on the amp, a program change can overwrite the destination.',
   ),
   const GuideTopic(
     'Channels, gain and boost',
@@ -112,32 +113,33 @@ final _topics = [
   const GuideTopic(
     'FSM-432 footswitch and expression pedals',
     'Amplifier manual 1.3 · §§2.3, 8.3',
-    'In Preset mode the Mk III flashes a pending bank until you choose A–D. Stompbox mode switches channels directly and disables Tap. Control 1 and 2 accept switches or expression pedals. CC 7 controls pedal volume and CC 64 switches Boost. A physical footswitch can still change the amp while OpenMeister monitors it.',
+    'In Preset mode the Mk III flashes a pending bank until you choose A–D. Stompbox mode switches channels directly and disables Tap. Control 1 and 2 accept switches or expression pedals. CC 7 controls pedal volume and CC 64 switches Boost. A footswitch can change the amp even with Live off. We tested simulated MIDI messages. A physical FSM-432 remains untested.',
   ),
   const GuideTopic(
     'Emulate an expression pedal',
     'OpenMeister · Wired MIDI beta · Global Settings → Expression pedals',
-    'CC 7 controls Volume and CC 20 controls Gain. Last input may include MIDI echoes. In the simulator, drag to play. On a verified wired connection, drag to stage one value, then review and confirm it.\n\n'
+    'CC 7 controls Volume and CC 20 controls Gain. Last input may include MIDI echoes. In the simulator, drag to play. On a verified wired connection, drag to stage a value. Check the channel and position. Tapping Send 64, for example, sends position 64 immediately.\n\n'
         'The amp has no exact pedal position readback. Even at 127, Gain or Volume may differ from the starting level. These tests used MIDI emulation. Physical pedals remain untested.',
   ),
   const GuideTopic(
     'Revert or redo tone edits',
     'OpenMeister · Revert',
     'Hover or hold Revert to preview changes. Tap once to return edited controls to their values before the first edit. Redo reverses that action until you make a new edit. Leave Compare and cancel Store first.\n\n'
-        'APP and Monitor changes stay local. With Live enabled the amp sound and volume can change immediately. MIDI controller resolution can introduce rounding. Revert never stores presets or sends power or mute commands. Reading the current tone or ending Live clears AMP history.',
+        'APP and Monitor changes stay local. With Live enabled the amp sound and volume can change immediately. MIDI controller resolution can introduce rounding. Revert never stores presets or sends power or mute commands. Reading the current tone or ending Live clears AMP history. The amp’s Modified flag can stay on after you restore the original values. Use Compare to check for differences.',
   ),
   const GuideTopic(
     'Store and copy presets',
     'OpenMeister · Saving',
-    'In a writable APP library, hold Store for three seconds to save the current slot. To copy elsewhere, tap Store once. This captures the source tone and turns off Live edits. Select APP or AMP, then choose a bank and A–D or a list entry. Tap Store again or edit a knob to cancel the copy.\n\n'
+    'In a writable APP library, hold Store for three seconds to save the current slot. In AMP, holding Store requires a known slot. For an unknown slot or a different destination, tap Store once. This captures the source tone and turns off Live edits. Select APP or AMP. While Store is on, BANK and PRESET browse destinations. Choose A–D or a list entry to continue. Tap Store again or edit a knob to cancel the copy.\n\n'
         'Store saves each bypassed effect at zero. Turn on Modulation, Delay or Reverb before saving to keep its level.\n\n'
-        'A hardware Store overwrites the selected slot. It requires a verified wired connection, a verified backup and typed confirmation.',
+        'MIDI Learn is the amp’s Store mode. Simulator saves directly. On a wired amp, two matching bank reads create a protected backup. Review the destination and any change to its stored Power Soak level, then tap Store to overwrite that slot.',
   ),
   const GuideTopic(
     'Artist libraries and factory presets',
     'OpenMeister · Library',
-    'Open Library → Preset catalogue using the music icon. Download an artist bank or choose a saved file. For Factory presets, choose your own bank file. The PDF is a visual reference. Duplicate a protected bank before editing it.\n\n'
-        'Library → Import also accepts .gm40memory libraries, .gm40 text banks, single .gmp presets and complete .syx backups. Select a memory, then tap the red display to choose a named tone. To convert a .gm36memory file, choose it with Import and review the Power Soak positions before accepting a separate Deluxe 40 copy. Official iPad re-import remains unverified.',
+    'Open Library → Preset catalogue using the music icon. Download an artist bank or choose a saved file. Under Factory presets, choose a bank file or connect a verified wired Deluxe 40 and tap Read factory presets from amp. This adds a protected copy of all 128 factory tones without changing your stored presets. The PDF is a visual reference. Duplicate a protected bank before editing it.\n\n'
+        'Library → Import also accepts .gm40memory libraries, .gm40 text banks, single .gmp presets and complete .syx backups. Select a memory, then tap the red display to choose a named tone. The official iPad app on Mac opened and exported one test library. Exchange on a physical iPad remains untested.\n\n'
+        'Choose Library → Import and select a .gm36memory file. Review Power Soak. 18 W becomes 20 W and 36 W becomes 40 W. Choose Import copy to add the library or Cancel to add nothing. The file and amp stay unchanged.',
   ),
   const GuideTopic(
     'Export or delete several memories',
@@ -148,8 +150,8 @@ final _topics = [
   const GuideTopic(
     'Organize libraries and build a set',
     'OpenMeister · Library → Manage',
-    'Drag a source preset to a destination or tap the two slots in order. Confirm before replacing a populated slot. Drag within the destination to reorder presets. Choose Rename to edit the preset name, artist credit or both.\n\n'
-        'Undo affects the current destination. Save reviews existing destinations. Save As creates a separate copy of the current draft and includes other pending destinations. Discard abandons pending edits. A partially completed save can leave earlier destinations on disk.',
+    'Drag a source preset to a destination or tap the two slots in order. Drag within the destination to reorder presets. Choose Rename to edit the preset name, artist credit or both.\n\n'
+        'Edits apply immediately to the draft. Insert and Duplicate push slot 128 out of the list. Use Undo in the library tools before saving to reverse one edit at a time in the visible destination. Save reviews existing destinations. Save As creates a separate copy of the current draft and includes other pending destinations. Discard abandons pending edits. A partially completed save can leave earlier destinations on disk.',
   ),
   const GuideTopic(
     'Back up all 128 slots',
@@ -160,32 +162,40 @@ final _topics = [
   const GuideTopic(
     'Compare two saved libraries',
     'OpenMeister · Library → Compare with active',
-    'Open the menu of a library other than the active one and choose Compare with active. The active library appears first. Search for a slot number, name or control. Expand a row to see the values side by side in the order shown.\n\n'
-        'This comparison is read-only. It includes available names and authors. Comparing reserved bits requires two raw banks.',
+    'Open the menu of a library other than the active one and choose Compare with active. Compare Memories shows the active library on the left and the selected library on the right. Search by slot (#128), bank position (32D), name, author, control or value. Expand a preset to see only the differences. A single match opens automatically.\n\n'
+        'In a bank review, AMP is on the left and the target is on the right. The info button explains which fields are compared. Comparing reserved bits requires two raw banks.',
+  ),
+  const GuideTopic(
+    'Compare Memories filters and colors',
+    'OpenMeister · Library and AMP',
+    'Compare Memories is read-only. A green up arrow means the value on the right is higher. A red down arrow means lower. Hover or press and hold to see the difference. Levels use native precision even when percentages match. Show exact values is on by default. Turn it off to hide the stored steps beside the percentages.\n\n'
+        'Noise Gate, Boost and FX loop show gray for Off and blue for On. Channel changes and switches to or from Silent have no direction.\n\n'
+        'Use All changes to filter by Increased, Decreased and Other. Open All controls to choose Amp (including Boost and Noise Gate), EQ, Effects (including FX loop), Power Soak or Details (names, authors and reserved bits). Fields must match both filters. Search the remaining slots. Expand all and Collapse all affect only matching slots.',
   ),
   const GuideTopic(
     'Compare a preset or bank',
     'OpenMeister · Compare',
-    'Tap Compare to see stored values. Orange rings identify differences. Tap again to return to the edit. Hold Compare to review differences across all 128 slots without writing.\n\n'
-        'If the AMP slot differs from a previous backup for this connection, Compare can show the earlier tone. Holding Store with comparison off offers to copy the stored AMP tone to APP. With comparison on, the simulator and verified wired routes offer a restore review. Check the direction and destination before confirming.',
+    'Tap Compare to see stored values. If the amp gives no position, choose a preset for comparison. A reported position or manual choice is a temporary reference. It cannot confirm the sounding preset. Store is disabled until you exit this comparison. Orange rings identify differences. Tap again to return to the edit. Hold Compare to review differences across all 128 slots without writing.\n\n'
+        'If the AMP slot differs from a previous backup for this connection, Compare can show the earlier tone. Holding Store with comparison off offers to copy the stored AMP tone to APP. With comparison on, holding Store restores the previous slot immediately in Simulator. A physical restore requires review.',
   ),
   const GuideTopic(
     'Preview, recall and audition',
     'OpenMeister · Wired MIDI beta',
-    'Preview displays a stored AMP tone locally and turns off Live edits. Review recall sends a physical Program Change only after you confirm the slot. Check the cabinet and turn off Store first. Recall can overwrite a preset on an armed amp. OpenMeister checks two tone replies and the amp settings after recall.\n\n'
-        'For Audition APP slot, choose the simulator or enable Live edits on a verified wired connection. Confirm to change the physical sound and volume. OpenMeister refreshes settings first and skips Resonance and Presence if global EQ is on. It sends no Power Soak or preset writes. After interruption, read the current tone again.',
+    'In AMP, PRESET and A–D recall immediately, even with Live edits off. BANK only stages a bank. A recall ends Live edits, replaces unsaved changes and can change volume or power. Check the cabinet and make sure the physical Store light is off.\n\n'
+        'To browse silently, tap the red name display, choose a slot and select Preview. The arrows and A–D stay local until you use Read current tone. To recall from the list, choose Recall instead. A physical Program Change can overwrite a preset on an armed amp. OpenMeister checks two tone replies and the amp settings after recall.\n\n'
+        'For Audition APP slot, choose the simulator or enable Live edits on a verified wired connection. On AMP, tapping Audition APP slot can change sound and volume immediately. OpenMeister refreshes settings first and skips Resonance and Presence if global EQ is on. It sends no Power Soak or preset writes. After interruption, read the current tone again.',
   ),
   const GuideTopic(
     'Amplifier setup and output power',
     'OpenMeister · Wired MIDI beta',
-    'Reset APP defaults affects local options only. To see the amplifier defaults, choose Edit amplifier settings, then Review amp defaults. Channel 1 with Omni on, Global EQ off and Global Power Soak off each have their own review. Choose one and confirm it to send the change. OpenMeister reads the settings again before and after sending.\n\n'
-        'On a verified wired connection, tap a global mode to review it separately. Global Power Soak requires a confirmed speaker cabinet. To change the output level, tap a wattage or choose Set amplifier Power Soak. Verify the cabinet and Store light, then type POWER to confirm. Speaker Off is available without a cabinet. The jack indicator cannot tell whether the far end is connected.',
+    'Reset APP defaults affects local options only. In Edit amplifier settings, select a MIDI channel and Omni mode, then tap Apply changes. The Global EQ switch changes the amp directly. Under Review amp defaults, choosing channel 1 with Omni on or Global EQ off applies that default immediately. OpenMeister checks settings before and after sending.\n\n'
+        'Global Power Soak needs a suitable cabinet. Check both ends of the cable and the physical Store light. Switching Global Power Soak or selecting its default applies immediately. To change the level, choose Set amplifier Power Soak and select a level. Keep Speaker Off without a cabinet. The jack indicator cannot verify the far end.',
   ),
   const GuideTopic(
     'Transfer or restore a bank',
     'OpenMeister · Wired MIDI beta',
-    'Select an APP library or protected backup. Hold Compare to check differences. Transfer APP memory to AMP saves a backup from two matching reads. Check the destination and changed slots before typing approval. OpenMeister writes only changed slots and verifies all 128. Read current tone afterward.\n\n'
-        'Power Soak mismatch or reserved data mismatch blocks the entire transfer. Choose Compare changes. Match each APP preset to the destination Power Soak before storing locally. For reserved data, use a compatible backup or Store individual presets.',
+    'Select an APP library or protected backup. Hold Compare to check differences. In Simulator, Transfer replaces the bank immediately. On a wired amp, Transfer APP memory to AMP saves a backup from two matching reads. Check the destination and changed slots before tapping Restore. OpenMeister writes only changed slots and verifies all 128. Read current tone afterward.\n\n'
+        'The review shows each Power Soak change by slot, with the saved level first and the proposed level second. Store and Restore save these levels with the presets. Global Power Soak overrides them on recall.\n\nA reserved data mismatch blocks the entire transfer. Choose Compare changes. Use a compatible backup or Store individual presets to preserve the destination’s reserved bits.',
   ),
   const GuideTopic(
     'Recover an interrupted transfer',
@@ -213,13 +223,13 @@ final _topics = [
   const GuideTopic(
     'CC 16 · Preset indication',
     'Third-party observation · HughAndKettle · Outside manual §8.3',
-    'A report after a Store operation identifies a preset. OpenMeister reads values 0–127 as slots 1–128. This indication alone cannot confirm the stored contents.',
+    'CC 16 reportedly identifies a preset after Store. The wired test observed a separate SysEx report. OpenMeister reads values 0–127 as slots 1–128. This indication alone cannot confirm the stored contents.',
     cc: 16,
   ),
   const GuideTopic(
     'CC 36 · Delay fine step',
-    'Third-party observation · HughAndKettle · Outside manual §8.3',
-    'A reported FSM-432 tap sends CC 4 followed by CC 36. Values 0 and 64 on CC 36 select the lower and upper fine step. This pairing has not been verified on hardware by OpenMeister.',
+    'OpenMeister · Wired Deluxe 40 · Firmware 1.16',
+    'After CC 4, CC 36 values 0–63 select the lower delay step and 64–127 select the upper step. Six pairs sent from a computer matched the amp’s reported values. We haven’t tested taps on a physical FSM-432.',
     cc: 36,
   ),
   const GuideTopic(
@@ -242,7 +252,7 @@ String? _controllerNote(AmpParameter parameter) => switch (parameter.cc) {
   26 =>
     'The active modulation effect has 64 speed steps. CC 12 selects its type.',
   28 || 29 => 'The minimum level bypasses the effect.',
-  30 => 'Silent means Speaker Off. These sectors follow the H&K MIDI chart. Global Power Soak can override a preset. To change physical output, review the selected step and confirm POWER. A knob drag cannot send CC 30.',
+  30 => 'Silent means Speaker Off. These sectors follow the H&K MIDI chart. Global Power Soak can override a preset. Selecting a physical output level applies it immediately. A knob drag cannot send CC 30.',
   31 => 'Selects the preamp channel within a tone. MIDI routing channels are set separately.',
   52 => 'The H&K MIDI guide gives conflicting switch directions. OpenMeister follows its range table. A zero effect level still bypasses modulation.',
   53 || 64 => 'The H&K MIDI guide lists 64 in both ranges. OpenMeister interprets it as On.',

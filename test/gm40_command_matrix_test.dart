@@ -177,7 +177,7 @@ void main() {
     }
   });
 
-  test('delay interpolation, candidate paired CC4/36 and CC12/26 packing', () {
+  test('delay interpolation, paired CC4/36 and CC12/26 packing', () {
     for (var ms = 51; ms <= 1360; ms++) {
       expect(delayRawForMs(ms), ((ms - 51) * 127 + 654) ~/ 1309);
     }

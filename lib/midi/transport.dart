@@ -7,6 +7,7 @@ import '../amp/parameters.dart' show matchesPowerSoakReport, nativeLevelFields;
 import '../protocol/settings.dart';
 import '../protocol/gm36.dart';
 import '../protocol/sysex.dart';
+import '../protocol/transfer.dart' show TransferPlan;
 import 'driver.dart';
 import 'live_controllers.dart';
 import 'wmi.dart';
@@ -94,6 +95,10 @@ class MidiTransport extends ChangeNotifier {
   Stream<List<int>> get messages => _messages.stream;
   List<MidiPort> _ports = const [];
   List<MidiPort> get ports => _ports;
+
+  /// An empty, completed scan is distinct from startup, stale ports or denial.
+  bool get noDevicesFound =>
+      _portsCurrent && _ports.isEmpty && _error == null && accessIssue == null;
 
   /// A single candidate for an explicit Connect amp action. With more than
   /// one eligible interface the user must choose in the MIDI picker.
@@ -255,7 +260,15 @@ class MidiTransport extends ChangeNotifier {
     if (held) _revokeWrites();
   }
 
-  bool get _wiredBeta => verifiedIdentity != null && !_draftHeld;
+  // A compact report or a panel read cannot clear a full status report.
+  // Keep this across identity checks on the same route, like _requiredChannel.
+  GmMonitorReason? _monitorReason;
+
+  /// Last reported menu or fault blocking physical writes on this route.
+  GmMonitorReason? get monitorReason => _monitorReason;
+
+  bool get _wiredBeta =>
+      verifiedIdentity != null && !_draftHeld && _monitorReason == null;
 
   /// CoreMIDI can announce setup changes during or after startup.
   /// Allow the owner to request one fresh read on
@@ -343,7 +356,7 @@ class MidiTransport extends ChangeNotifier {
   bool get allowsStore => _rehearsal || _wiredBeta;
   bool get allowsSetup => _rehearsal || _wiredBeta;
   // A positive status bit is an extra prerequisite, never proof of a load.
-  // The operator must also confirm a connected cabinet in the review dialog.
+  // MIDI cannot tell whether the cable is connected at the cabinet end.
   bool get allowsGlobalSoak =>
       _rehearsal ||
       (_wiredBeta && !_outputCheckNeeded && _config?.speakerConnected == true);
@@ -368,8 +381,8 @@ class MidiTransport extends ChangeNotifier {
           allowsSpeakerOff &&
           _config?.speakerConnected == true);
 
-  /// Transient CC30 authorization never permits changes in stored records.
-  bool get allowsPowerTransfer => _rehearsal;
+  /// Only synthetic rehearsals may replace unknown bits from a raw bank.
+  bool get allowsReservedTransfer => _rehearsal;
 
   bool _receiverMatches(int channel) =>
       _config?.omni == true || _config?.midiChannel == channel;
@@ -381,7 +394,7 @@ class MidiTransport extends ChangeNotifier {
 
   /// Evaluate frozen proposals and recheck the same bytes at the last
   /// handoff. This is additional to the exact, ordered permit checks.
-  bool _allowsConfirmed(List<int> message) {
+  bool _allowsConfirmed(List<int> message, {TransferPlan? transfer}) {
     if (_rehearsal) return true;
     final command = AmpMessage.decode(message);
     if (command is ControlChange) {
@@ -402,7 +415,9 @@ class MidiTransport extends ChangeNotifier {
     if (message.length == 16) {
       return allowsSetup && _confirmedSetup(this, message);
     }
-    return message.length == 47 && allowsStore && _confirmedSlot(this, message);
+    return message.length == 47 &&
+        allowsStore &&
+        _confirmedSlot(this, message, transfer);
   }
 
   bool get _canBeginLive =>
@@ -472,7 +487,17 @@ class MidiTransport extends ChangeNotifier {
     }
   }
 
+  /// Stage exactly the addressed records in a Store or Restore review.
+  /// Only this path can change a stored Power Soak value on a physical amp.
+  /// It never changes the permission for live output controls.
+  MidiWritePlan prepareTransfer(TransferPlan plan) {
+    if (_gm36) throw StateError('GrandMeister 36 Beta is read-only.');
+    revokeLive();
+    return _proposal = _prepare(this, plan.messages, transfer: plan);
+  }
+
   /// Stage a proposal for a separate explicit confirmation. This never sends.
+  /// Raw stored records must keep the original power and reserved bits.
   MidiWritePlan prepareWrite(Iterable<List<int>> messages) {
     if (_gm36) throw StateError('GrandMeister 36 Beta is read-only.');
     revokeLive();
@@ -590,6 +615,8 @@ class MidiTransport extends ChangeNotifier {
               request != null && request.elapsed < const Duration(seconds: 8);
           final next = frame.config;
           if (!next.compact) {
+            _monitorReason = next.monitorReason;
+            if (_monitorReason != null) _revokeWrites();
             _requiredChannel = next.omni == true ? null : next.midiChannel;
             if (_lastSpeakerStatus != null &&
                 _lastSpeakerStatus != next.speakerConnected) {
@@ -986,6 +1013,12 @@ class MidiTransport extends ChangeNotifier {
       }
       live?._check();
       if (live == null && !_gm36) {
+        if (listEquals(message, GmSysex.requestFactoryBank()) &&
+            (verifiedIdentity == null || _check != null || _permit != null)) {
+          throw StateError(
+            'Reading factory presets needs an idle, verified Deluxe 40.',
+          );
+        }
         if (identity != null) {
           if (!identical(identity, _check) ||
               !canCheckIdentity ||
@@ -1000,7 +1033,11 @@ class MidiTransport extends ChangeNotifier {
             throw StateError('Invalid panel request or route.');
           }
         } else if (!GmSysex.isReadRequest(message) &&
-            (_permit == null || !_allowsConfirmed(message))) {
+            (_permit == null ||
+                !_allowsConfirmed(
+                  message,
+                  transfer: _permit?._plan._transfer,
+                ))) {
           throw StateError('This command is unavailable on this route.');
         }
       }
@@ -1084,6 +1121,7 @@ class MidiTransport extends ChangeNotifier {
     _clearEvidence();
     _storeSources.clear();
     _requiredChannel = null;
+    _monitorReason = null;
     _outputCheckNeeded = false;
     _lastSpeakerStatus = null;
     _routeUnchecked = false;

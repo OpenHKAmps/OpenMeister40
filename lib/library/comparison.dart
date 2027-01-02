@@ -2,8 +2,56 @@ import '../amp/parameters.dart';
 import '../protocol/sysex.dart';
 import 'codec.dart';
 
-typedef FieldChange = ({String field, String before, String after});
-typedef SlotChange = ({int slot, String title, List<FieldChange> fields});
+part 'comparison_fields.dart';
+
+/// Search both sets of credits even when only a control changed. Keep the
+/// normalized text with the report so filtering never rebuilds the fields.
+class SlotChange {
+  SlotChange._(this.slot, this.title, this.fields, this._credits)
+    : _search = [
+        _credits,
+        for (final field in fields)
+          '${field.field} ${field.before} ${field.after}',
+      ].join(' ').toLowerCase();
+
+  final int slot;
+  final String title;
+  final List<FieldChange> fields;
+  final String _credits;
+  final String _search;
+
+  /// Intersect filters on the same field. Search remains scoped to visible
+  /// differences and the slot's original names and authors.
+  SlotChange? filtered(ChangeDirection direction, ControlGroup group) {
+    if (direction == ChangeDirection.all && group == ControlGroup.all) {
+      return this;
+    }
+    final visible = fields
+        .where(
+          (field) =>
+              (direction == ChangeDirection.all ||
+                  field.direction == direction) &&
+              (group == ControlGroup.all || field.group == group),
+        )
+        .toList();
+    if (visible.isEmpty) return null;
+    if (visible.length == fields.length) return this;
+    return SlotChange._(slot, title, List.unmodifiable(visible), _credits);
+  }
+
+  String get address => '${1 + slot ~/ 4}${"ABCD"[slot % 4]}';
+
+  /// A leading # limits numeric searches to the one-based preset number.
+  bool matches(String query) {
+    final term = query.trim().toLowerCase();
+    if (term.startsWith('#')) {
+      return int.tryParse(term.substring(1)) == slot + 1;
+    }
+    return term == '${slot + 1}' ||
+        term == address.toLowerCase() ||
+        _search.contains(term);
+  }
+}
 
 /// Show the exact step alongside the percent in both comparison views.
 String formatNativeLevel(int value) =>
@@ -13,9 +61,17 @@ String formatNativeLevel(int value) =>
 /// controls. Metadata is compared only when both sides are app libraries.
 /// Reserved bytes are comparable only when both exact frames are available.
 class BankComparison {
-  BankComparison._(this.before, this.after, this.changes);
+  BankComparison._(
+    this.before,
+    this.after,
+    this.includeCredits,
+    this.includeReserved,
+    this.changes,
+  );
   final String before;
   final String after;
+  final bool includeCredits;
+  final bool includeReserved;
   final List<SlotChange> changes;
 
   factory BankComparison.frames(
@@ -63,9 +119,9 @@ class BankComparison {
     final changes = <SlotChange>[];
     for (var i = 0; i < 128; i++) {
       final fields = <FieldChange>[];
-      void add(String key, String? left, String? right) {
-        if (left != right) {
-          fields.add((field: key, before: left ?? '—', after: right ?? '—'));
+      void add(String label, String? before, String? after) {
+        if (before != after) {
+          fields.add(FieldChange._(label, before ?? '—', after ?? '—'));
         }
       }
 
@@ -73,22 +129,10 @@ class BankComparison {
       final y = second?.presets[i];
       add('Name', x?.name, y?.name);
       add('Author', x?.author, y?.author);
-      for (final id in a[i].values.keys) {
-        final left = a[i].values[id]!;
-        final right = b[i].values[id]!;
-        if (id == 12) {
-          final choices = byCc[id]!.choices;
-          add('Modulation type', choices[left >> 6], choices[right >> 6]);
-          add('Modulation rate', '${left & 63}/63', '${right & 63}/63');
-        } else if (left != right) {
-          final param = byCc[id]!;
-          String format(int value) {
-            if (param.choices.isNotEmpty) return param.display(value);
-            if (id == 4) return '${delayMsForCode(value).round()} ms';
-            return formatNativeLevel(value);
-          }
-
-          add(param.label, format(left), format(right));
+      for (final entry in a[i].values.entries) {
+        final rightValue = b[i].values[entry.key]!;
+        if (entry.value != rightValue) {
+          fields.addAll(_controlChanges(entry.key, entry.value, rightValue));
         }
       }
       if (exact) {
@@ -107,13 +151,27 @@ class BankComparison {
         }
       }
       if (fields.isNotEmpty) {
-        changes.add((
-          slot: i,
-          title: y?.name ?? x?.name ?? '',
-          fields: List.unmodifiable(fields),
-        ));
+        changes.add(
+          SlotChange._(
+            i,
+            y?.name ?? x?.name ?? '',
+            List.unmodifiable(fields),
+            [
+              x?.name,
+              x?.author,
+              y?.name,
+              y?.author,
+            ].whereType<String>().join(' '),
+          ),
+        );
       }
     }
-    return BankComparison._(before, after, List.unmodifiable(changes));
+    return BankComparison._(
+      before,
+      after,
+      first != null && second != null,
+      exact,
+      List.unmodifiable(changes),
+    );
   }
 }

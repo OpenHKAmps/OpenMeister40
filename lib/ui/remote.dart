@@ -28,6 +28,7 @@ import 'memories.dart';
 import 'midi_access.dart';
 import 'settings_popover.dart';
 import 'setting_help.dart';
+import 'transfer_review.dart';
 import 'wordmark.dart';
 
 part 'device_dialogs.dart';
@@ -148,6 +149,9 @@ class _RemoteState extends State<Remote> {
       return '${issue.message}. ${issue.detail}';
     }
     if (!midi.connected) return 'Disconnected. Select Connect amp.';
+    if (midi.monitorReason case final status?) {
+      return '${status.title}. ${status.instruction}.';
+    }
     if (!midi.canCheckIdentity) {
       return 'Monitor only on this route. Select the same wired MIDI interface for input and output.';
     }
@@ -167,6 +171,7 @@ class _RemoteState extends State<Remote> {
       MaterialPageRoute(
         builder: (_) => Memories(
           catalog: catalog,
+          onReadFactory: studio.importFactoryPresets,
           appMemory: before.memory,
           appSlot: studio.app.slot,
         ),
@@ -282,11 +287,8 @@ class _RemoteState extends State<Remote> {
       }
       final port = midi.quickConnectPort;
       if (port == null) {
-        if (midi.ports.isEmpty && midi.error == null) {
-          _notice('No MIDI devices found. Check the USB interface.');
-        } else {
-          await _connection();
-        }
+        // Keep an empty scan in the connection bar, clear of the controls.
+        if (midi.ports.isNotEmpty || midi.error != null) await _connection();
         return;
       }
       await midi.connect(port.id, port.id);
@@ -798,6 +800,9 @@ class _RemoteState extends State<Remote> {
     if (!mounted) return;
     setState(() {});
     if (outcome == 'pedals') {
+      final route = studio.midi.routeRevision;
+      final generation = amp.routeGeneration;
+      final channel = amp.channel;
       final choice = await showDialog<({int cc, int value})>(
         context: context,
         builder: (_) => ListenableBuilder(
@@ -810,12 +815,15 @@ class _RemoteState extends State<Remote> {
       if (amp.connectionCheck != null && !await _afterConnectionCheck()) {
         return;
       }
-      final label = byCc[choice.cc]!.label;
+      if (route != studio.midi.routeRevision ||
+          generation != amp.routeGeneration ||
+          channel != amp.channel ||
+          !studio.midi.allowsPedals) {
+        throw StateError('AMP changed. Select the pedal position again.');
+      }
       return _command(
         amp.preparePedal(choice.cc, choice.value),
         'PEDAL ${choice.value}',
-        'Send $label (CC ${choice.cc}) at ${choice.value} of 127 on channel ${amp.channel}. This changes the sounding tone. $pedalWarning',
-        power: false,
       );
     }
     if (outcome == 'history') return _history();
@@ -836,26 +844,6 @@ class _RemoteState extends State<Remote> {
         final route = studio.midi.routeRevision;
         final tone = studio.app.values;
         final native = studio.app.rawValues;
-        final accepted = await showDialog<bool>(
-          context: context,
-          builder: (dialog) => AlertDialog(
-            title: const Text('Audition the APP tone?'),
-            content: const Text(
-              'This changes the current sound and channel volume. Turn down Master first. No presets or power settings will be written.',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialog),
-                child: const Text('Cancel'),
-              ),
-              TextButton(
-                onPressed: () => Navigator.pop(dialog, true),
-                child: const Text('Audition'),
-              ),
-            ],
-          ),
-        );
-        if (!mounted || accepted != true) return;
         if (amp.connectionCheck != null && !await _afterConnectionCheck()) {
           return;
         }
@@ -870,7 +858,7 @@ class _RemoteState extends State<Remote> {
         }
 
         // Audition skips the two power EQ controls in global mode. Never
-        // decide that from a configuration cached before the confirmation.
+        // decide that from a configuration cached before the action.
         setState(() => _auditionPending = true);
         try {
           checkRoute();
@@ -901,52 +889,35 @@ class _RemoteState extends State<Remote> {
     }
     if (!amp.simulated) return _review(compareOnly: compareOnly);
     if (amp.reading) throw StateError('Wait for the current MIDI read.');
+    final source = studio.catalog.library;
+    final generation = amp.routeGeneration;
     await amp.requestBank();
     if (!mounted) return;
+    if (!amp.simulated ||
+        generation != amp.routeGeneration ||
+        !identical(source, studio.catalog.library)) {
+      throw StateError('Source or simulator changed. Try again.');
+    }
     if (amp.error != null) throw StateError(amp.error!);
     final dump = studio.transferData;
-    final comparison = BankComparison.frames(
-      amp.bankDump!,
-      dump,
-      target: studio.catalog.library.name,
-    );
-    if (compareOnly) return _showComparison(comparison);
-    final diff = amp.compare(dump);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        title: Text('${diff.length} of 128 slots differ'),
-        scrollable: true,
-        content: Text(
-          [
-            studio.catalog.library.name,
-            if (diff.isNotEmpty) diff.map((n) => n + 1).join(', '),
-          ].join('\n\n'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialog),
-            child: const Text('Close'),
-          ),
-          TextButton(
-            onPressed: () => _showComparison(comparison),
-            child: const Text('Review individual changes'),
-          ),
-          if (amp.simulated)
-            TextButton(
-              onPressed: () => Navigator.pop(dialog, true),
-              child: const Text('Restore simulator'),
-            ),
-        ],
-      ),
-    );
-    if (confirmed == true) {
-      amp.restore(dump);
-      if (amp.compare(dump).isNotEmpty) {
-        throw StateError('Simulator readback mismatch.');
-      }
-      if (!studio.hardware) studio.switchMemory();
-      _notice('Simulator restored and compared all 128 slots.');
+    if (compareOnly) {
+      return _showComparison(
+        BankComparison.frames(amp.bankDump!, dump, target: source.name),
+      );
+    }
+    amp.restore(dump);
+    if (amp.compare(dump).isNotEmpty) {
+      throw StateError('Simulator readback mismatch.');
+    }
+    if (!studio.hardware) studio.switchMemory();
+    _notice('Simulator restored and compared all 128 slots.');
+  }
+
+  Future<void> _compare([int? slot]) async {
+    try {
+      await studio.compare(referenceSlot: slot);
+    } on StateError catch (error) {
+      _notice(error.message);
     }
   }
 
@@ -1030,16 +1001,10 @@ class _RemoteState extends State<Remote> {
         // The gesture requests the opposite of the displayed state. A fresh
         // read can satisfy it, never reverse it into an unintended unmute.
         final requested = !displayedMute;
-        if (current == requested) {
-          _notice(
-            requested ? 'AMP is already muted.' : 'AMP is already unmuted.',
-          );
-          return;
-        }
+        if (current == requested) return;
         return _command(
           amp.prepareMute(requested),
           requested ? 'MUTE' : 'UNMUTE',
-          'Change amplifier output mute.',
         );
       case EditorAction.store:
         if (studio.hardware &&
@@ -1061,7 +1026,7 @@ class _RemoteState extends State<Remote> {
           _notice(
             studio.midi.allowsStore
                 ? 'AMP slot unknown. Tap STORE and choose a destination.'
-                : 'AMP slot unknown. Preview a slot to compare its stored tone.',
+                : 'AMP slot unknown. Tap COMPARE to check a stored preset.',
           );
           return;
         }
@@ -1069,32 +1034,31 @@ class _RemoteState extends State<Remote> {
           final target = studio.slot;
           final mode = studio.comparing;
           final source = studio.previous;
-          final direction = mode
-              ? 'Restore previous backup to simulator'
-              : 'Copy stored AMP tone to APP';
           if (mode && !studio.amp.simulated) {
             return _review(destination: target);
           }
-          final ok = await showDialog<bool>(
-            context: context,
-            builder: (dialog) => AlertDialog(
-              title: Text('$direction?'),
-              content: Text(
-                'Slot ${target + 1} differs from the last backup for this route. Verify the amplifier and memory before continuing.',
+          if (!mode) {
+            final ok = await showDialog<bool>(
+              context: context,
+              builder: (dialog) => AlertDialog(
+                title: const Text('Copy stored AMP tone to APP?'),
+                content: Text(
+                  'Slot ${target + 1} differs from the last backup for this route. Verify the amplifier and memory before continuing.',
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(dialog),
+                    child: const Text('Cancel'),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.pop(dialog, true),
+                    child: const Text('Continue'),
+                  ),
+                ],
               ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(dialog),
-                  child: const Text('Cancel'),
-                ),
-                TextButton(
-                  onPressed: () => Navigator.pop(dialog, true),
-                  child: const Text('Continue'),
-                ),
-              ],
-            ),
-          );
-          if (ok != true) return;
+            );
+            if (!mounted || ok != true) return;
+          }
           if (target != studio.slot ||
               mode != studio.comparing ||
               source != studio.previous) {
@@ -1106,7 +1070,7 @@ class _RemoteState extends State<Remote> {
         }
         await _store(studio.slot);
       case EditorAction.compare:
-        studio.compare();
+        await _compare();
     }
   }
 
@@ -1200,6 +1164,15 @@ class _RemoteState extends State<Remote> {
                       },
                       slot: studio.slot,
                       slotKnown: studio.slotKnown,
+                      comparisonSlot: studio.comparisonSlot,
+                      onCompareSlot:
+                          hardware &&
+                              !amp.simulated &&
+                              !studio.comparing &&
+                              studio.compareTarget == null &&
+                              !awaitingPanel
+                          ? (slot) => _guard(() => _compare(slot))
+                          : null,
                       panelSlotHint:
                           hardware && studio.midi.verifiedIdentity != null
                           ? amp.panelSlotHint
@@ -1211,12 +1184,15 @@ class _RemoteState extends State<Remote> {
                       authors: titles == null
                           ? [for (final p in lib.presets) p.author ?? '']
                           : [for (final label in titles) label.credit],
+                      onPanelSelect: hardware && !amp.simulated
+                          ? (slot) => _guard(() => _selectFromPanel(slot))
+                          : null,
                       onSelect: (n) => _guard(() async {
                         if (_auditionPending || amp.auditioning) return;
                         if (studio.storing) {
                           await _store(n);
                         } else if (hardware && !amp.simulated) {
-                          await _selectPhysical(n);
+                          await _selectFromList(n);
                         } else {
                           studio.recall(n);
                         }

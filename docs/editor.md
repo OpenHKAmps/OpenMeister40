@@ -13,9 +13,17 @@ Native apps scale the panel uniformly. Below 740 points wide or 510 points high,
 - Tab to a control and use arrows to adjust it. Enter or Space activates a switch. Shift + Enter performs a three-second hold where supported.
 - Tap either text window to open the preset list. Browse with Up, Down, Home, End, Page Up or Page Down. Press Enter or Space to select, or Escape to close the list. In a writable APP library, hold the name or author display for three seconds to edit that local text.
 - **Show Values** displays percentages and delay time in milliseconds. Type a tempo in the BPM display or tap **TAP TEMPO** at least twice. The editor selects the nearest of 256 delay positions, then displays its actual rounded BPM. The arrow keys move one step. Levels have 256 positions, so a step can leave the rounded percentage unchanged.
-- **Compare** shows the saved tone and highlights differences. The tone controls stay locked until you leave Compare. It does not send the comparison to the amp.
+- Tap **[Compare](#compare-presets)** to inspect saved values. Tap again to return to your edits.
 - Hover over, focus or hold **Revert** to preview the affected controls. Tap once to undo the current group of tone edits. **Redo** reverses that action until a new edit. Exit Compare and cancel Store first. With Live enabled, Revert and Redo can immediately change the sound and volume. Neither writes a preset.
 - **Info** opens contextual help. Press Escape to dismiss it or choose **Search amplifier documentation** for the offline guide. Choose **Feedback** to open the [new issue screen](https://github.com/OpenHKAmps/OpenMeister40/issues/new/choose) in your browser. Nothing is submitted until you post on GitHub.
+
+## Compare presets
+
+**Tap Compare** to see which controls differ from the saved tone. In APP the reference is the saved local preset. In AMP the editor uses the known slot or the position reported by the identified amp. If neither is available, **Choose a preset to compare** opens a list. The editor uses the cached record when available or requests just that slot. A changed known slot can show the [previous backup](session.md#audition-and-comparison).
+
+**COMPARE 24B** and **STORED PRESET 94** identify a reference only. A reported or manually chosen reference cannot confirm the sounding preset or select a Store destination. Tone controls stay locked during comparison. Tap **Compare** again to return to your edits. The sound stays unchanged.
+
+**Hold Compare for three seconds** with AMP or Simulator connected to read all 128 stored presets and compare them with the saved APP library. [Compare Memories](device-controls.md#compare-memories) shows differences side by side. Filter by change or control group. Turn off **Show exact values** to see level percentages alone.
 
 ## APP, Monitor and Live
 
@@ -27,15 +35,45 @@ Monitor edits stay local. Enabling **Live edits** returns to the amp tone and di
 
 The amp stores settings without text. After reading a bank, the editor can show the matching name and author from the same APP slot or a local catalogue reference. **APP match** and **Reference match** mean all known stored controls agree. **Factory • volume differs** means only channel Volume differs from a [recognized factory entry](libraries.md#optional-reference-memories). A missing or ambiguous match shows the bank and letter. Editing the current tone does not relabel the stored slot.
 
+## Browse banks and presets
+
+**In AMP, PRESET and A–D can change the sound even with Live off.** Save any edits you want to keep. On an eligible wired connection these controls recall directly after the [output checks](device-controls.md#recall-and-power-soak), without another prompt. Recall ends Live and can replace unsaved edits or change volume and power. APP navigation stays local. Switching presets never transfers a library.
+
+- **BANK** stages the same letter in another bank. The pending letter blinks and the sounding preset stays put.
+- **A–D** selects that letter in the displayed bank.
+- **PRESET** steps one slot from the displayed position, including a staged one. For example, from 1C, BANK up stages 2C. PRESET up then selects 2D. Banks and presets wrap at both ends.
+
+Tap the top red display to open the list. Choose **Preview** to inspect a stored preset locally. Preview stops Live and keeps subsequent steps and letter selections local. Choose **Global Settings → Read current tone** to return to the amp. Where available, **Recall N** in the list loads that preset on the amp.
+
+An identified amp can report a position such as **AMP 24B** (preset 94). You can navigate from it even after editing the tone. Holding Store cannot overwrite a slot based on that hint alone. Without a usable position, the controls open the list.
+
 ## Choosing a Store destination
 
-The screen numbers presets from 1 to 128. **AMP 24B** is a position hint from the amp for bank 24, button B (preset 94). It can appear even when the current tone differs from the stored preset. With a hint or dashes instead of a confirmed slot, the arrows open the picker. Holding Store cannot select a destination from a hint.
+Hold **Store** for three seconds to overwrite the current slot in a writable APP library. To copy elsewhere, tap **Store** once to capture the tone and turn Live off. Switch between APP and AMP if needed. While Store is armed in the editor, **both BANK and PRESET only stage a destination**. Choose A–D or a list entry to submit it. After staging a destination you can also tap the displayed preset number. An armed physical Store blocks recall. Tap Store again or edit a knob to cancel.
 
-With a known slot, **BANK** stages the same letter in a different bank. The lower displays change and the pending letter blinks. The upper display and the current tone stay put. Choose **A–D** to select a slot or press Escape to cancel browsing. **PRESET** steps from the displayed position. Both arrows wrap at each end.
+To copy your edits, leave Compare off. With Compare on and a known slot, tapping Store captures the saved tone. **Store is disabled while comparing a reported or manually chosen reference.** Exit Compare first.
 
-In a writable APP library, hold **Store** for three seconds to overwrite the current slot. To choose another destination, tap **Store** once. This captures the source tone and turns off Live. Switch between APP and AMP if copying across memories. Use the arrows to stage a destination. The picker opens at the staged slot. Choose A–D, a list entry or the displayed preset number to submit it. Tap Store again to cancel. A new knob edit also cancels the staged copy.
+In Simulator, Store writes directly to the model. Transfer replaces its bank immediately. Holding Store with Compare on restores the previous backup tone immediately when available.
 
-Physical Store requires a separate review and typed confirmation. If the AMP slot differs from a previous backup, holding Store can offer to copy the stored AMP tone to APP or, in Compare, review restoring the previous tone. Check the direction and destination before approving. See [session](session.md).
+For physical Store, check the destination after two matching bank reads and choose **Store** once. If the AMP slot differs from a previous backup, holding Store can offer to copy the stored AMP tone to APP or, in Compare, review restoring the previous tone. Check the direction and destination before approving. See [session](session.md).
+
+## When the editor asks for confirmation
+
+| Action | What you decide |
+| --- | --- |
+| Choose an AMP preset from the list | **Preview** keeps navigation local. **Recall N** changes the sounding preset after checks. |
+| Store to a physical AMP slot | Check the destination and choose **Store** to replace that preset. |
+| Restore a physical AMP bank | Review the number of changed slots and choose **Restore**. Unchanged slots are skipped. |
+| Hold Store with Compare off when the stored AMP slot differs from the last backup | Choose **Continue** to replace the matching APP slot with the stored AMP tone. Unsaved panel edits are excluded. With Compare on, Store instead offers to restore the earlier tone to the physical amp. |
+| Import a GrandMeister 36 library | Choose **Library → Import** and select a valid `.gm36memory` file. Review the [Power Soak conversion](libraries.md#grandmeister-36-import). Choose **Import copy** to add a Deluxe 40 library or **Cancel** to add nothing. Both choices leave the file and amp unchanged. |
+| Delete one or more memories | Check the selection. Each deletion leaves a read-only recovery copy. |
+| Save changes over existing memories in Manage presets | Review the local destinations and choose **Save changes**. Saving only a new copy skips this prompt. |
+| Leave Manage presets with unsaved edits | Choose **Save**, **Discard** when available, or **Cancel** to keep editing. Saving here skips a second overwrite prompt. |
+| Choose Discard with unsaved edits | Confirm **Discard** to drop the pending edits or **Cancel** to keep editing. |
+
+**Direct actions** include AMP faceplate recall, Live edits, Revert, mute, Global EQ, Global Power Soak and selecting a Power Soak level. Holding Store in a writable APP slot also saves immediately. Deleting a preset row in Manage presets supports Undo. Deleting a whole library asks first.
+
+If a stored level will change, the [AMP confirmation](device-controls.md#store-or-restore) lists each affected slot under **Power Soak changes**. For example, **#2 · 1B** shows **5 W → Speaker Off**. A reserved data mismatch blocks the whole transfer. No confirmation requires typing.
 
 ## Implementation
 

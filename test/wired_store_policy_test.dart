@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openmeister40/midi/transport.dart';
 import 'package:openmeister40/protocol/sysex.dart';
+import 'package:openmeister40/protocol/transfer.dart';
 import 'package:openmeister40/session/workstation.dart';
 import 'package:openmeister40/storage/catalog.dart';
 import 'package:openmeister40/storage/exchange.dart';
@@ -96,6 +97,12 @@ class _Duplex extends FakeMidiDriver {
 GmPreset _change(GmPreset record, [int offset = 15, int mask = 1]) =>
     GmPreset.fromBytes(record.bytes.toList()..[offset] ^= mask);
 
+// Change only the stored Power Soak selector. Leave the channel, switches
+// and all unknown bytes untouched, independently of the app's encoder.
+GmPreset _soak(GmPreset record, int ordinal) => GmPreset.fromBytes(
+  record.bytes.toList()..[31] = (record.bytes[31] & 15) | (ordinal << 4),
+);
+
 void main() {
   late Directory root;
   late _Duplex peer;
@@ -146,21 +153,101 @@ void main() {
     expect(route.allowsPower || route.allowsRecall, isFalse);
   });
 
-  test('a speaker plug never permits power changes through Store', () async {
-    peer.filter = (request, reply) =>
-        request.command == 0x10 ? GmSysex.reportConfig([0, 0, 36, 1]) : reply;
-    await route.send(GmSysex.requestConfig());
-    expect(route.allowsPower, isFalse);
-    await studio.amp.refresh();
-    await Future<void>.delayed(Duration.zero);
-    await studio.amp.requestConfig();
-    expect(route.allowsPower, isTrue);
-    expect(route.allowsPowerTransfer, isFalse);
+  test(
+    'a speaker plug cannot authorize generic writes of stored power',
+    () async {
+      peer.filter = (request, reply) =>
+          request.command == 0x10 ? GmSysex.reportConfig([0, 0, 36, 1]) : reply;
+      await route.send(GmSysex.requestConfig());
+      expect(route.allowsPower, isFalse);
+      await studio.amp.refresh();
+      await Future<void>.delayed(Duration.zero);
+      await studio.amp.requestConfig();
+      expect(route.allowsPower, isTrue);
+      await pair();
+      final changed = GmSysex.writePreset(0, _change(original.first, 31, 16));
+      expect(() => route.prepareWrite([changed]), throwsStateError);
+      expect(peer.stores, isEmpty);
+    },
+  );
+
+  test('a reviewed power change requires the exact paired bank, including untouched slots', () async {
+    final target = original.toList()..last = _soak(original.last, 0);
+    final plan = TransferPlan(
+      before: GmSysex.reportBank(original),
+      target: GmSysex.reportBank(target),
+      slot: 127,
+    );
+    expect(() => route.prepareTransfer(plan), throwsStateError);
+    peer.bank[1] = _change(original[1], 26);
     await pair();
-    final changed = GmSysex.writePreset(0, _change(original.first, 31, 16));
-    expect(() => route.prepareWrite([changed]), throwsStateError);
+    expect(() => route.prepareTransfer(plan), throwsStateError);
     expect(peer.stores, isEmpty);
   });
+
+  test(
+    'a reviewed Speaker Off write cannot be swapped for a powered slot',
+    () async {
+      final plan = TransferPlan(
+        before: GmSysex.reportBank(original),
+        target: GmSysex.reportBank(
+          original.toList()..last = _soak(original.last, 0),
+        ),
+        slot: 127,
+      );
+      await pair();
+      expect(() => route.prepareWrite(plan.messages), throwsStateError);
+      await pair();
+      final permit = route.prepareTransfer(plan).authorize();
+      await permit.exchange(GmSysex.requestBank());
+      await permit.exchange(GmSysex.requestPreset(127));
+      final other = GmSysex.writePreset(127, _soak(original.last, 4));
+      await expectLater(permit.send(other), throwsStateError);
+      expect(permit.active, isFalse);
+      expect(peer.stores, isEmpty);
+    },
+  );
+
+  for (final ordinal in [0, 4]) {
+    test(
+      'reviewed APP Store changes only stored Power Soak to ordinal $ordinal',
+      () async {
+        final before = GmSysex.reportBank(original);
+        final next = _soak(original.last, ordinal);
+        final target = GmSysex.reportBank(original.toList()..last = next);
+        // A portable library has no raw backup. Store must merge its fields
+        // into the actual destination, preserving all reserved bits.
+        await catalog.add(Memory(fromDump(target, 'APP').library));
+        studio.openLibrary(127);
+        studio.arm();
+        final start = peer.writes.length;
+        final review = await studio.reviewBank(destination: 127);
+        expect(review.plan.before, before);
+        expect(review.plan.target, target);
+        expect(review.plan.slots, [127]);
+        expect(review.plan.changesPower, isTrue);
+        expect(review.plan.changesOpaque, isFalse);
+        expect(peer.stores, isEmpty);
+        final reopened = Catalog(root: root);
+        addTearDown(reopened.dispose);
+        await reopened.open();
+        expect(reopened.items.last.backup, isTrue);
+        expect(reopened.items.last.dump, before);
+        await review.commit((_) {});
+        expect(peer.writes.skip(start).map((m) => m.bytes), [
+          for (var i = 0; i < 3; i++) GmSysex.requestBank(),
+          GmSysex.requestPreset(127),
+          GmSysex.writePreset(127, next),
+          GmSysex.requestPreset(127),
+          GmSysex.requestBank(),
+        ]);
+        expect(peer.stores, [127]);
+        expect(GmSysex.reportBank(peer.bank), target);
+        expect(studio.amp.bankDump, target);
+        expect((await studio.history()).single.verified, [127]);
+      },
+    );
+  }
 
   test(
     'a conflicting slot preflight cannot be erased by requesting it again',
@@ -232,57 +319,64 @@ void main() {
     expect(catalog.items[protectedIndex].dump, baseline);
   });
 
-  test(
-    'all 128 stored records round-trip through a reopened protected bank',
-    () async {
-      final baseline = GmSysex.reportBank(original);
-      final target = GmSysex.reportBank([
-        for (final preset in original) _change(preset),
-      ]);
-      final slots = List.generate(128, (i) => i);
-      await studio.backup();
-      final saved = catalog.items.length - 1;
-      await catalog.add(fromDump(target, 'One native Reverb step per slot'));
-      studio.openLibrary();
-      for (final restore in [false, true]) {
-        if (restore) {
-          await catalog.open();
-          expect(catalog.warnings, isEmpty);
-          await catalog.select(saved);
-          studio.openLibrary();
-          expect(catalog.locked, isTrue);
-          expect(studio.transferData, baseline);
+  for (final power in [false, true]) {
+    test(
+      '128-slot ${power ? "Power Soak and Speaker Off" : "Reverb"} round trip through a reopened protected bank',
+      () async {
+        final baseline = GmSysex.reportBank(original);
+        final changed = [
+          for (final (i, preset) in original.indexed)
+            power ? _soak(preset, (i + 1) % 5) : _change(preset),
+        ];
+        final target = GmSysex.reportBank(changed);
+        final slots = List.generate(128, (i) => i);
+        await studio.backup();
+        final saved = catalog.items.length - 1;
+        await catalog.add(fromDump(target, power ? 'Stored power' : 'Reverb'));
+        studio.openLibrary();
+        for (final restore in [false, true]) {
+          if (restore) {
+            await catalog.open();
+            expect(catalog.warnings, isEmpty);
+            await catalog.select(saved);
+            studio.openLibrary();
+            expect(catalog.locked, isTrue);
+            expect(studio.transferData, baseline);
+          }
+          final before = restore ? target : baseline;
+          final after = restore ? baseline : target;
+          final first = peer.writes.length;
+          final review = await studio.reviewBank();
+          expect(review.plan.before, before);
+          expect(review.plan.target, after);
+          expect(review.plan.slots, slots);
+          expect(review.plan.changesPower, power);
+          expect(review.plan.changesOpaque, isFalse);
+          expect(catalog.items.last.backup, isTrue);
+          expect(catalog.items.last.dump, before);
+          await review.commit((_) {});
+          expect(peer.writes.skip(first).map((m) => m.bytes), [
+            for (var i = 0; i < 3; i++) GmSysex.requestBank(),
+            for (final i in slots) ...[
+              GmSysex.requestPreset(i),
+              GmSysex.writePreset(i, restore ? original[i] : changed[i]),
+              GmSysex.requestPreset(i),
+            ],
+            GmSysex.requestBank(),
+          ]);
+          expect(GmSysex.reportBank(peer.bank), after);
+          expect(studio.amp.bankDump, after);
+          final record = (await studio.history()).first;
+          expect(record.complete, isTrue);
+          expect(record.verified, slots);
+          expect(record.plan.before, before);
+          expect(record.plan.target, after);
         }
-        final before = restore ? target : baseline;
-        final after = restore ? baseline : target;
-        final review = await studio.reviewBank();
-        expect(review.plan.before, before);
-        expect(review.plan.target, after);
-        expect(review.plan.slots, slots);
-        expect(review.plan.changesPower || review.plan.changesOpaque, isFalse);
-        final first = peer.writes.length;
-        await review.commit((_) {});
-        expect(peer.writes.skip(first).map((m) => m.bytes), [
-          GmSysex.requestBank(),
-          for (final i in slots) ...[
-            GmSysex.requestPreset(i),
-            restore ? GmSysex.writePreset(i, original[i]) : write(i),
-            GmSysex.requestPreset(i),
-          ],
-          GmSysex.requestBank(),
-        ]);
-        expect(GmSysex.reportBank(peer.bank), after);
-        expect(studio.amp.bankDump, after);
-        final record = (await studio.history()).first;
-        expect(record.complete, isTrue);
-        expect(record.verified, slots);
-        expect(record.plan.before, before);
-        expect(record.plan.target, after);
-      }
-      expect(peer.stores, [...slots, ...slots]);
-      expect(catalog.items[saved].dump, baseline);
-    },
-  );
+        expect(peer.stores, [...slots, ...slots]);
+        expect(catalog.items[saved].dump, baseline);
+      },
+    );
+  }
 
   test('sparse APP review writes changed slots in order, retaining every opaque and power bit', () async {
     const indices = [0, 1, 63, 64, 127];
@@ -327,26 +421,23 @@ void main() {
     });
   }
 
-  for (final offset in [26, 27, 28, 29, 30, 31]) {
+  for (final offset in [26, 27, 28, 29, 30]) {
     test(
-      'protected raw bank cannot alter ${offset == 31 ? "power" : "opaque byte $offset"} even alongside a valid write',
+      'protected raw bank cannot alter opaque byte $offset alongside a valid power change',
       () async {
-        final mask = switch (offset) {
-          30 => 64,
-          31 => 16,
-          _ => 1,
-        };
+        final mask = offset == 30 ? 64 : 1;
         final invalid = _change(original.last, offset, mask);
         final records = original.toList()
-          ..[0] = _change(original.first)
+          ..[0] = _soak(original.first, 1)
           ..last = invalid;
         await catalog.add(fromDump(GmSysex.reportBank(records), 'Unsafe'));
         studio.openLibrary();
         final review = await studio.reviewBank();
         expect(review.plan.slots, [0, 127]);
-        expect(review.plan.changesPower, offset == 31);
-        expect(review.plan.changesOpaque, offset != 31);
+        expect(review.plan.changesPower, isTrue);
+        expect(review.plan.changesOpaque, isTrue);
         await expectLater(review.commit((_) {}), throwsStateError);
+        expect(() => route.prepareTransfer(review.plan), throwsStateError);
         final blocked = GmSysex.writePreset(127, invalid);
         expect(() => route.prepareWrite([blocked]), throwsStateError);
         expect(() => route.prepareWrite([write(0), blocked]), throwsStateError);

@@ -380,7 +380,9 @@ void main() {
         isTrue,
       );
       expect(
-        find.text('${expected.length} of 128 slots differ'),
+        find.text(
+          '${expected.length} of 128 slots ${expected.length == 1 ? "differs" : "differ"}',
+        ),
         findsOneWidget,
       );
       await tester.pageBack();

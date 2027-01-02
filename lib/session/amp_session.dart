@@ -14,7 +14,7 @@ part 'physical_operation.dart';
 part 'panel_recovery.dart';
 part 'tone_revert.dart';
 
-enum _Read { editBuffer, bank, config }
+enum _Read { editBuffer, bank, config, factoryBank, preset }
 
 /// Why a GM40 effect switch is displayed this way. None of these sources
 /// establish whether an effect can actually be heard.
@@ -30,6 +30,15 @@ enum EffectIndicatorSource {
 /// receipt and driver handoff succeed.
 final class _BankRead {
   Uint8List? bytes;
+}
+
+/// An addressed comparison is never a recall, preview or bank snapshot.
+final class _PresetRead {
+  _PresetRead(this.slot);
+
+  final int slot;
+  GmPreset? result;
+  String? failure;
 }
 
 /// Single source of truth for the editor. Physical connections start as monitors:
@@ -547,13 +556,14 @@ class AmpSession extends ChangeNotifier {
   bool _dispatched = false;
   bool _delivered = false;
   _BankRead? _bankRead;
+  _PresetRead? _presetRead;
   Object? _pair;
   bool _pairInterrupted = false;
   int? _reportedSlot;
   int? _panelAddress;
 
-  /// Third address byte of a requested live tone. A display hint only.
-  /// Never use this value for selection, comparison or implicit Store.
+  /// The panel address can anchor an explicit step, letter or comparison.
+  /// It cannot prove which slot is active or authorize an implicit Store.
   int? get panelSlotHint =>
       panelCurrent && !slotKnown && !_refreshRequired ? _panelAddress : null;
   bool _refreshRequired = false;
@@ -588,6 +598,9 @@ class AmpSession extends ChangeNotifier {
   bool _storeArmed = false;
   bool _havePanel = false;
   bool _selectedPreview = false;
+
+  /// Explicitly browsing stored records locally, separate from the live panel.
+  bool get previewing => _selectedPreview;
 
   /// The screen can retain a last-known tone after a disconnect, timeout or
   /// incomplete footswitch recall. Only an actual report or deliberately
@@ -782,6 +795,7 @@ class AmpSession extends ChangeNotifier {
     _Read operation, {
     PhysicalOperation? owner,
     _BankRead? staged,
+    _PresetRead? preset,
     bool recovery = false,
     bool checkConnection = false,
     Duration? readTimeout,
@@ -817,12 +831,15 @@ class AmpSession extends ChangeNotifier {
       return Future.value();
     }
     final request = switch (operation) {
+      _Read.preset => GmSysex.requestPreset(preset!.slot),
       _Read.bank => GmSysex.requestBank(),
+      _Read.factoryBank => GmSysex.requestFactoryBank(),
       _Read.editBuffer => GmSysex.requestEditBuffer(),
       _Read.config => GmSysex.requestConfig(),
     };
     final pending = _pending = Completer<void>();
     _read = operation;
+    _presetRead = preset;
     _checkingConnection = checkConnection;
     _timedOut = null;
     _automaticPanel = recovery;
@@ -830,7 +847,11 @@ class AmpSession extends ChangeNotifier {
       _recoveryPanelReceived = false;
       if (recovery && hasLocalDraft) _holdDraft();
     }
-    _bankRead = operation == _Read.bank ? staged ?? _BankRead() : null;
+    _bankRead = switch (operation) {
+      _Read.bank => staged ?? _BankRead(),
+      _Read.factoryBank => staged,
+      _ => null,
+    };
     if (!_checkingConnection) _error = null;
     void fail(String message) {
       if (_pending != pending) return;
@@ -909,8 +930,18 @@ class AmpSession extends ChangeNotifier {
             _error != null ||
             (!_havePanel && !_recoveryPanelReceived));
     final bytes = _bankRead?.bytes;
-    if (accepted && _pair == null && _error == null && bytes != null) {
+    if (accepted &&
+        _read == _Read.bank &&
+        _pair == null &&
+        _error == null &&
+        bytes != null) {
       _capture(bytes);
+    }
+    if (_presetRead case final preset?) {
+      if (!accepted || closing || _error != null) {
+        preset.failure = _error ?? 'Preset read interrupted.';
+      }
+      _presetRead = null;
     }
     _bankRead = null;
     _dispatched = false;
@@ -976,6 +1007,39 @@ class AmpSession extends ChangeNotifier {
         notifyListeners();
       }
     }
+  }
+
+  /// Read a factory reference without replacing the stored bank or panel.
+  /// Reject interrupted requests, even when the previous driver replies late.
+  Future<Uint8List> readFactoryBank() async {
+    if (busy || simulated || !connected || live) {
+      throw StateError(
+        'Connect an idle Deluxe 40 before reading factory presets.',
+      );
+    }
+    final route = routeGeneration;
+    final result = _BankRead();
+    await _query(_Read.factoryBank, staged: result);
+    if (routeGeneration != route || result.bytes == null || _error != null) {
+      throw StateError(_error ?? 'Factory read interrupted.');
+    }
+    return result.bytes!.asUnmodifiableView();
+  }
+
+  /// Fetch one stored record for comparison without selecting it or
+  /// replacing the current tone, unsaved edits or last complete bank.
+  /// The addressed reply cannot prove which program is sounding.
+  Future<GmPreset> requestPreset(int slot) async {
+    RangeError.checkValueInInterval(slot, 0, 127, 'slot');
+    if (!connected || busy || _storeArmed || _pendingLiveEdits.isNotEmpty) {
+      throw StateError('Wait for an idle AMP with STORE off.');
+    }
+    final route = routeGeneration;
+    final read = _PresetRead(slot);
+    await _query(_Read.preset, preset: read);
+    if (route != routeGeneration) throw StateError('AMP route changed.');
+    if (read.failure case final message?) throw StateError(message);
+    return read.result ?? (throw StateError('Missing stored preset reply.'));
   }
 
   Future<void> requestBank() => _query(_Read.bank);
@@ -1121,7 +1185,7 @@ class AmpSession extends ChangeNotifier {
   }
 
   /// A preset contains levels but no transient effect bypass states.
-  static Map<int, int> _controls(Map<int, int> raw) {
+  static Map<int, int> storedControls(Map<int, int> raw) {
     final cc = {...defaultValues, ...sysexToCc(raw)};
     for (final pair in effectLevelSwitch.entries) {
       cc[pair.value] = raw[pair.key] == 0 ? 0 : 127;
@@ -1141,7 +1205,7 @@ class AmpSession extends ChangeNotifier {
     }
     if (!preserveEffects) _forgetEffects();
     _raw = {...raw};
-    _values = _controls(raw);
+    _values = storedControls(raw);
     if (preserveEffects) {
       for (final level in effectLevelSwitch.keys) {
         _updateIndicator(level);
@@ -1442,8 +1506,23 @@ class AmpSession extends ChangeNotifier {
             bytes[3] != 0x44) {
           return;
         }
+        if (GmSysex.isFsmPresetEcho(bytes)) return;
         final frame = GmSysex.decode(bytes);
         if (!frame.fromAmp) return;
+        // Consume the addressed reply before the draft, unsolicited preset
+        // and live panel handlers. Even a matching edit-buffer hint is not
+        // the requested stored preset.
+        final read = _presetRead;
+        if (read != null && _dispatched && frame.command == 0x40) {
+          if (_answered || frame.isEditBuffer || frame.slot != read.slot) {
+            _error = 'Unexpected stored preset reply.';
+          } else {
+            read.result = frame.preset;
+          }
+          _answer();
+          notifyListeners();
+          return;
+        }
         if (_recoveredDraft && _protectFromReport(frame)) return;
         if (_operation?._stagePanelReport(frame) == true) return;
         _operation?._observe(frame);
@@ -1525,6 +1604,11 @@ class AmpSession extends ChangeNotifier {
             _publishPanel(frame, explicitPanel: explicitPanel);
             if (frame.isEditBuffer && _read == _Read.editBuffer) _answer();
           case 0x41:
+          case 0x51:
+            if (_read !=
+                (frame.command == 0x51 ? _Read.factoryBank : _Read.bank)) {
+              return;
+            }
             final bank = _bankRead;
             if (bank == null || !_dispatched) return;
             if (bank.bytes != null) {
@@ -1603,6 +1687,7 @@ class AmpSession extends ChangeNotifier {
       }
     } on FormatException catch (e) {
       _error = e.message;
+      if (_presetRead != null) _answer();
     }
     notifyListeners();
   }
@@ -1699,7 +1784,7 @@ class AmpSession extends ChangeNotifier {
     final controls = <int, Map<int, int>>{};
     for (final (slot, preset) in presets.indexed) {
       raw[slot] = Map.unmodifiable(preset.values);
-      controls[slot] = Map.unmodifiable(_controls(preset.values));
+      controls[slot] = Map.unmodifiable(storedControls(preset.values));
     }
     _rawBank = Map.unmodifiable(raw);
     _bank = Map.unmodifiable(controls);

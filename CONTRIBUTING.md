@@ -45,7 +45,7 @@ The probe tests use fake drivers. Run [browser checks](#pull-request-checks) sep
 
 Exercise incoming and outgoing bytes against loopback or a virtual endpoint first. Include malformed frames, interleaved messages, disconnection during transfer and a reconnect to another route. Never discover hardware by sending an edit. Never replay captured sequences on a physical port. Review the session and transport allowlists independently. A manually armed device can treat recall as a store.
 
-Hardware work requires a named target and read-only scope. Preserve two matching, validated bank reads before proposing write verification. The protocol lacks transaction IDs, so delayed duplicate replies can look like independent reads. A valid checksum alone does not prove the selected model, authorization, or successful storage. Require explicit authorization for any physical writes and for publication.
+Identify the target and start with read-only checks. Preserve two matching, validated bank reads before proposing write verification. The protocol lacks transaction IDs, so delayed duplicate replies can look like independent reads. A valid checksum alone does not prove the selected model, authorization, or successful storage.
 
 ## Pull request checks
 

@@ -18,6 +18,8 @@ import 'amp_help.dart';
 import 'amp_faceplate.dart';
 import 'preset_menu.dart';
 
+enum _PickerMode { select, compare }
+
 enum EditorAction {
   info,
   library,
@@ -47,9 +49,12 @@ class AmpEditor extends StatefulWidget {
     this.createTapClock = Stopwatch.new,
     this.slotKnown = true,
     this.panelSlotHint,
+    this.comparisonSlot,
+    this.onCompareSlot,
     this.awaitingPanel = false,
     required this.names,
     required this.onSelect,
+    this.onPanelSelect,
     required this.libraryName,
     required this.hardware,
     required this.onAction,
@@ -97,14 +102,28 @@ class AmpEditor extends StatefulWidget {
   /// A fresh edit-buffer report identifies a tone but no stored preset.
   final bool slotKnown;
 
-  /// Provisional zero-based preset address for the LCDs only.
+  /// Provisional zero-based address. This can anchor a deliberate step or
+  /// letter press. It never authorizes a Store hold or confirms the slot.
   final int? panelSlotHint;
+
+  /// Temporary comparison reference. It never selects a Store destination.
+  final int? comparisonSlot;
+
+  /// When the amp gives no usable address, let the user pick a reference
+  /// without invoking the normal preview, recall or Store callbacks.
+  final ValueChanged<int>? onCompareSlot;
 
   /// No current hardware report or explicit stored preview is available.
   /// Cached values must not appear to describe the sounding tone.
   final bool awaitingPanel;
   final List<String> names, authors;
+
+  /// The preset list and explicit Store destinations use this callback.
   final ValueChanged<int> onSelect;
+
+  /// A PRESET step or A–D press outside Store can recall a hardware preset
+  /// directly. Hosts without a separate panel action use [onSelect].
+  final ValueChanged<int>? onPanelSelect;
   final String libraryName, author;
   final bool hardware,
       globalEq,
@@ -122,8 +141,8 @@ class AmpEditor extends StatefulWidget {
   /// Null when the current draft cannot safely be reverted or redone.
   final VoidCallback? onRevert;
 
-  /// A physical output selector opens a review instead of stepping on drag.
-  /// Individual wattage labels still select their exact target for review.
+  /// Tap the physical output selector to choose a level. Dragging is disabled.
+  /// Individual wattage labels apply their exact target directly.
   final VoidCallback? onReviewPower;
 
   /// Actual APP title, including an empty string when the LCD uses a
@@ -157,15 +176,26 @@ class _AmpEditorState extends State<AmpEditor> {
   bool get _waiting => widget.hardware && widget.awaitingPanel;
   bool get _slotKnown => widget.slotKnown && !_waiting;
   int? get _hint =>
-      widget.hardware && !_waiting && !_slotKnown && !widget.storing
+      widget.hardware &&
+          !_waiting &&
+          !_slotKnown &&
+          (!widget.storing || widget.onPanelSelect != null)
       ? widget.panelSlotHint
+      : null;
+
+  // The reported address is useful for navigation even before a bank read.
+  // Keep a missing position unknown rather than defaulting to bank 1.
+  int? get _navigationSlot => _slotKnown
+      ? widget.slot
+      : widget.onPanelSelect != null
+      ? _hint
       : null;
 
   // BANK stages a letter without recalling a sound. STORE stages PRESET
   // changes too. Keep the upper LCD and all controls on the active tone.
   int? _pendingSlot;
-  int? get _indicatorSlot => _slotKnown ? _displaySlot : _hint;
-  int get _displaySlot => _pendingSlot ?? widget.slot;
+  int? get _indicatorSlot => _pendingSlot ?? (_slotKnown ? widget.slot : _hint);
+  int get _displaySlot => _pendingSlot ?? _navigationSlot ?? widget.slot;
 
   @override
   void didUpdateWidget(AmpEditor oldWidget) {
@@ -178,6 +208,10 @@ class _AmpEditorState extends State<AmpEditor> {
         oldWidget.awaitingPanel != widget.awaitingPanel ||
         oldWidget.hardware != widget.hardware ||
         oldWidget.libraryName != widget.libraryName;
+    if (_pickerMode == _PickerMode.compare &&
+        (targetChanged || widget.onCompareSlot == null || widget.storing)) {
+      _pickerMode = null;
+    }
     if (targetChanged ||
         oldWidget.storing != widget.storing ||
         oldWidget.connected != widget.connected ||
@@ -197,21 +231,32 @@ class _AmpEditorState extends State<AmpEditor> {
     }
   }
 
-  void _browse() => setState(() => _menu = true);
+  void _browse() => setState(() => _pickerMode = _PickerMode.select);
+
+  void _compare() {
+    if (widget.comparing || widget.onCompareSlot == null) {
+      _act(EditorAction.compare);
+    } else {
+      setState(() => _pickerMode = _PickerMode.compare);
+    }
+  }
+
+  void _closeMenu() => setState(() => _pickerMode = null);
 
   void _step(int delta, {required bool bank}) {
-    if (!_slotKnown) return _browse();
+    if (_navigationSlot == null) return _browse();
     if (widget.names.isEmpty) return;
     final next = (_displaySlot + delta * (bank ? 4 : 1)) % widget.names.length;
     if (bank || widget.storing) {
-      setState(() => _pendingSlot = next == widget.slot ? null : next);
+      setState(() => _pendingSlot = next == _navigationSlot ? null : next);
     } else {
-      _choose(next);
+      _choose(next, fromPanel: true);
     }
   }
 
   late bool _show = widget.initialShowValues;
-  bool _menu = false;
+  _PickerMode? _pickerMode;
+  bool get _menu => _pickerMode != null;
   bool _info = false;
   late final _tapClock = widget.createTapClock()..start();
   final _tempoHistory = TapTempo();
@@ -356,14 +401,17 @@ class _AmpEditorState extends State<AmpEditor> {
     }
   }
 
-  void _choose(int slot) {
+  void _choose(int slot, {bool fromPanel = false}) {
     if (slot >= 0 && slot < widget.names.length) {
       _tempoHistory.reset();
       setState(() {
-        _menu = false;
+        _pickerMode = null;
         if (!widget.storing) _pendingSlot = null;
       });
-      widget.onSelect(slot);
+      final select = fromPanel && !widget.storing
+          ? widget.onPanelSelect ?? widget.onSelect
+          : widget.onSelect;
+      select(slot);
     }
   }
 
@@ -379,6 +427,17 @@ class _AmpEditorState extends State<AmpEditor> {
   }
 
   Widget _name(bool author) {
+    if (widget.comparisonSlot case final slot?) {
+      final text = author
+          ? 'STORED PRESET ${slot + 1}'
+          : 'COMPARE ${slot ~/ 4 + 1}${"ABCD"[slot % 4]}';
+      return AmpControl(
+        label: author ? 'Comparison preset' : 'Comparison bank',
+        value: text,
+        onTap: _browse,
+        child: AmpDisplay(text, grain: _panel.grainyDisplay),
+      );
+    }
     if (!_slotKnown) {
       final hint = _hint;
       final text = author
@@ -391,7 +450,7 @@ class _AmpEditorState extends State<AmpEditor> {
       return AmpControl(
         label: author ? 'Preset slot' : 'Preset name',
         value: text,
-        onTap: () => setState(() => _menu = !_menu),
+        onTap: _browse,
         child: AmpDisplay(text, grain: _panel.grainyDisplay),
       );
     }
@@ -401,7 +460,7 @@ class _AmpEditorState extends State<AmpEditor> {
       key: ValueKey((widget.slot, widget.hardware, widget.libraryName, author)),
       label: label,
       value: name,
-      onTap: () => setState(() => _menu = !_menu),
+      onTap: _browse,
       onHold: _metadataEditor(author) == null
           ? null
           : _toneAction(
@@ -849,8 +908,8 @@ class _AmpEditorState extends State<AmpEditor> {
                 : _slotKnown
                 ? 'Selected'
                 : 'Reported by amp',
-            onTap: _slotKnown
-                ? () => _choose(_displaySlot ~/ 4 * 4 + i)
+            onTap: _navigationSlot != null
+                ? () => _choose(_displaySlot ~/ 4 * 4 + i, fromPanel: true)
                 : _browse,
             child: _cap(HardwareStyle.footswitch, 60),
           ),
@@ -864,17 +923,19 @@ class _AmpEditorState extends State<AmpEditor> {
         44,
         _button(
           'STORE',
-          () => _act(EditorAction.store),
+          widget.comparisonSlot == null ? () => _act(EditorAction.store) : null,
           active: widget.storing,
           // Keep the recognizer and Shift+Enter binding while armed. A
           // consumed hold must neither store the old slot nor cancel by tap.
-          onHold: () {
-            // A blinking bank is a preview. Never overwrite the still-active
-            // slot while the lower display is pointing at another destination.
-            if (!widget.storing && _pendingSlot == null) {
-              _act(EditorAction.storeHold);
-            }
-          },
+          onHold: widget.comparisonSlot != null
+              ? null
+              : () {
+                  // A blinking bank is a preview. Never overwrite the still-active
+                  // slot while the lower display is pointing at another destination.
+                  if (!widget.storing && _pendingSlot == null) {
+                    _act(EditorAction.storeHold);
+                  }
+                },
         ),
       ),
       _at(158, 106, 89, 44, _revert()),
@@ -885,7 +946,7 @@ class _AmpEditorState extends State<AmpEditor> {
         44,
         _button(
           'COMPARE',
-          () => _act(EditorAction.compare),
+          _compare,
           active: !_waiting && widget.comparing,
           changed: !_waiting && widget.changed.isNotEmpty,
           onHold: () => _act(EditorAction.compareHold),
@@ -907,7 +968,7 @@ class _AmpEditorState extends State<AmpEditor> {
           15,
           100,
           38,
-          !_slotKnown
+          !_slotKnown && _pendingSlot == null
               ? AmpControl(
                   label: 'Choose preset',
                   value: hint == null
@@ -1106,9 +1167,7 @@ class _AmpEditorState extends State<AmpEditor> {
         ),
       ),
       if (_menu) ...[
-        Positioned.fill(
-          child: ModalBarrier(onDismiss: () => setState(() => _menu = false)),
-        ),
+        Positioned.fill(child: ModalBarrier(onDismiss: _closeMenu)),
         if (compact)
           Positioned(top: 55, left: 8, right: 8, bottom: 16, child: _picker())
         else
@@ -1126,15 +1185,51 @@ class _AmpEditorState extends State<AmpEditor> {
     ],
   );
 
-  Widget _picker() => PresetMenu(
-    names: List.generate(widget.names.length, (i) {
-      final author = _author(i);
-      final name = widget.names[i];
-      return author.isEmpty ? name : '$name - $author';
-    }),
-    slot: _slotKnown ? _displaySlot : null,
-    onSelect: _choose,
-  );
+  Widget _picker() {
+    final forComparison = _pickerMode == _PickerMode.compare;
+    final menu = PresetMenu(
+      names: List.generate(widget.names.length, (i) {
+        final author = _author(i);
+        final name = widget.names[i];
+        return author.isEmpty ? name : '$name - $author';
+      }),
+      slot: _pendingSlot ?? (_slotKnown ? widget.slot : null),
+      onSelect: forComparison
+          ? (slot) {
+              // If the connection changed while the picker was open, drop
+              // the choice. Never fall back to the ordinary slot action.
+              if (_pickerMode != _PickerMode.compare) return;
+              _closeMenu();
+              widget.onCompareSlot?.call(slot);
+            }
+          : _choose,
+    );
+    if (!forComparison) return menu;
+    return Column(
+      children: [
+        Material(
+          color: const Color(0xff18191d),
+          child: Row(
+            children: [
+              const SizedBox(width: 16),
+              const Expanded(
+                child: Text(
+                  'Choose a preset to compare',
+                  style: TextStyle(color: Colors.white, fontSize: 16),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Cancel comparison',
+                onPressed: _closeMenu,
+                icon: const Icon(Icons.close, color: Colors.white),
+              ),
+            ],
+          ),
+        ),
+        Expanded(child: menu),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) => Material(
@@ -1152,7 +1247,7 @@ class _AmpEditorState extends State<AmpEditor> {
                       if (!_info && !widget.storing) {
                         _pendingSlot = null;
                       }
-                      _menu = false;
+                      _pickerMode = null;
                       _info = false;
                     }),
               },

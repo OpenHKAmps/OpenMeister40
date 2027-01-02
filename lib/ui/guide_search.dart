@@ -96,6 +96,8 @@ class _GuideSearchState extends State<GuideSearch> {
 // A controller address is an exact lookup, independent of other numbers
 // mentioned in its description. Leave mixed text like “bank 1” searchable.
 final _controllerToken = RegExp(r'(?:^|\s)(?:cc\s*#?\s*|#)([0-9]+)\b');
+// Keep “reset” distinct from “preset” while retaining partial topic searches.
+final _reset = RegExp(r'\breset');
 final _onlyDigits = RegExp(r'^[0-9]+$');
 
 List<GuideTopic> _searchTopics(List<GuideTopic> topics, String query) {
@@ -115,8 +117,7 @@ List<GuideTopic> _searchTopics(List<GuideTopic> topics, String query) {
   final terms = text.isEmpty ? const <String>[] : text.split(RegExp(r'\s+'));
   return [
     for (final topic in topics)
-      if ((cc == null || topic.cc == cc) && terms.every(topic.index.contains))
-        topic,
+      if ((cc == null || topic.cc == cc) && topic.matches(terms)) topic,
   ];
 }
 
@@ -143,6 +144,13 @@ class GuideTopic extends StatelessWidget {
   final int? cc;
 
   String get index => '$title $source $body'.toLowerCase();
+
+  bool matches(List<String> terms) {
+    final text = index;
+    return terms.every(
+      (term) => term == 'reset' ? _reset.hasMatch(text) : text.contains(term),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {

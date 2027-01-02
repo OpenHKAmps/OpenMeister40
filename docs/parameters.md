@@ -22,7 +22,7 @@ Use [the Dart definition](../lib/amp/parameters.dart) for visible names and sele
 | 27 | Delay feedback | Repeat amount | 27 |
 | 28 | Delay level | Zero level implies off without switch evidence | 28 |
 | 29 | Reverb level | Zero level implies off without switch evidence | 29 |
-| 30 | Power Soak | Five sectors, subject to global override. Separate confirmation and readback | 30 |
+| 30 | Power Soak | Five sectors, subject to global override. Direct selection and readback | 30 |
 | 31 | Preamp channel | Four sectors | 31 |
 | 52, 53, 54 | Modulation, delay, reverb switches | Bypass separate from amount | — |
 | 55 | Serial effects loop | Switch | 55 |
@@ -42,7 +42,7 @@ The rear gate setting, cabinet controls and Master have no entry in §8.3. Do no
 
 [Message parsing](../lib/amp/midi.dart) takes exactly one complete event. CC uses status B0–BF followed by controller and value. Program Change uses C0–CF followed by a zero-based slot. The status low nibble maps to channels 1–16. Program 0 maps to 1A and 127 maps to 32D. A program selection during armed Store can overwrite a preset (§2). Never probe with a Program Change. In the December 30 diagnostic, two panel reads after each of five external recalls showed the requested program in edit-buffer byte 12. The app uses the startup address as a display hint. [Confirmed recall](commands.md#output-checks) also requires an explicit target, two matching tone replies and a final status check.
 
-[HughAndKettle’s third-party firmware 1.16 notes](https://github.com/markovcd/HughAndKettle/blob/300fe04267a3da2146e0241004d6a82a0c2841a8/docs/wmi-1.md) report a 256-position delay via CC4 followed by CC36 at 0 or 64. The low bit is the latter’s top data bit. An earlier Workstation delay check used CC4 alone. Values 44 and 0 yielded native 88 and 0 through edit, Revert, Redo and Revert. The [Workstation display times](verification.md#december-30-wired-follow-up) were calculated from those codes. The third-party notes also report controller 80 for Store state and 16 for slot indication. These observations are outside §8.3. This project has not independently verified the CC4/36 pair, CC80 or CC16.
+[HughAndKettle’s third-party firmware 1.16 notes](https://github.com/markovcd/HughAndKettle/blob/300fe04267a3da2146e0241004d6a82a0c2841a8/docs/wmi-1.md) report a 256-position delay via CC4 followed by CC36 at 0 or 64. The low bit is the latter’s top data bit. An earlier Workstation delay check used CC4 alone. Values 44 and 0 yielded native 88 and 0 through edit, Revert, Redo and Revert. The [Workstation display times](verification.md#december-30-wired-follow-up) were calculated from those codes. The third-party notes also report controller 80 for Store state and 16 for slot indication. These observations are outside §8.3. Six [CC4/36 pairs](verification.md#factory-bank-and-native-controls) passed on firmware 1.16. Native SysEx fields 80 and 16 were verified separately. Standard CC80 and CC16 remain unverified.
 
 Wired pedal emulation at 126 and 127 produced native volume reports on 57 for CC7 and gain reports on 56 for CC20. The [performance analyzer](../tool/analyze_performance.dart) checks corresponding panel values. At 127 neither input restored its starting native value in these trials. Separate native restores were needed. A hard-control report cannot identify a pedal position. The editor treats a confirmed pedal command as driver delivery only.
 
@@ -56,6 +56,6 @@ APP, Simulator and verified wired Live support 256 steps for Modulation Intensit
 
 Run `flutter test test/amp_test.dart` for chart completeness, all selector inputs, delay round trips, all 16 channels and 128 program addresses, malformed events and eight-bit projection preservation. The offline starting sound is synthetic. These tests establish software behavior only.
 
-Open questions include unsampled controller values and firmware, switch boundaries, paired CC4/36, pedal curves, manual mute release and setup overrides. Preserve model, firmware, source, channel, event order and exact payload privately. The [control analyzer](../tool/analyze_controls.dart) and [performance analyzer](../tool/analyze_performance.dart) work on recorded events offline.
+Open questions include unsampled controller values and firmware, switch boundaries, FSM-432 tap messages, pedal curves, manual mute release and setup overrides. Preserve model, firmware, source, channel, event order and exact payload privately. The [control analyzer](../tool/analyze_controls.dart) and [performance analyzer](../tool/analyze_performance.dart) work on recorded events offline.
 
 The private snapshots in `.research/manual/` have a SOURCES manifest and SHA256SUMS. SHA-256 of manual 1.3 is `f5604f5914d562e63c7d04480c0cdc8c45d103df54e13ddaaa6e156621c87fc0`. SHA-256 of the December 26, 2026 guide snapshot is `a1d4d7c265289d26b29237643681d69d4308c2bac31b1ffd930091128fe04eae`.

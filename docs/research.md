@@ -34,20 +34,37 @@ The inspected Mac installation of the iPad app was **GM40Remote 1.1.1 (25022702)
 
 To check this build locally, run `shasum -a 256 -c 25022702-SHA256SUMS` from the private manifest directory. If a file changed, identify the new build before reusing the notes. Record each finding with its method, evidence type, regression test and remaining device check.
 
-The import handler `GM40LibraryContainer.importURL:` at `0x10002253c` accepts both GM40Memory and GM36Memory. In this build, `otool -ov` shows GM36Memory and GM36Preset inheriting GM40Memory and GM40Preset with no instance methods of their own. The import handler appends a date on name collisions. OpenMeister [reviews the model change](libraries.md#grandmeister-36-import) and uses numbered copies. These are static findings. An official import and re-export remain unverified.
+The import handler `GM40LibraryContainer.importURL:` at `0x10002253c` accepts both GM40Memory and GM36Memory. In this build, `otool -ov` shows GM36Memory and GM36Preset inheriting GM40Memory and GM40Preset with no instance methods of their own. The import handler appends a date on name collisions. OpenMeister [reviews the model change](libraries.md#grandmeister-36-import) and uses numbered copies. These are static findings. In the [Mac test](verification.md#official-app-re-import-on-mac), GM40Remote opened a converted `.gm40memory` copy, saved edits and exported it via Share. Directly opening a `.gm36memory` file in GM40Remote and exchanging files on a physical iPad remain untested.
+
+### Program Change and the footswitch
+
+Static inspection shows that `GM40Access.sendPresetChange:` at `0x10002e714` passes the same slot to Program Change and the FSM single-parameter builder. The latter selects family member `00 05`, distinct from the GM40 editor’s `00 09` and amp’s `00 0A`. The companion message uses SysEx command `04`, field `5A` (decimal 90), with a zero high byte and a zero-based slot. MIDI CC90 is a separate message.
+
+[The independent Ctrlr editor](https://github.com/fredzo/Hughes-KettnerRemote/blob/e3cc8535f6580f92db546e56bc423d550449660d/Hughes%26KettnerRemote/lua/generateMidi.lua#L327-L345) sends this pair in that order and attributes the second message to the FSM. [Synthetic session tests](../test/session_test.dart) reproduce the earlier invalid-envelope error and check that a correctly framed echo for any of 128 slots is ignored, including during a pending Program Change. Malformed frames still fail validation.
+
+On a [wired Deluxe 40](verification.md#factory-bank-and-native-controls), sending the companion for 24B alone left the amp on 1A. OpenMeister follows Program Change and never sends this companion. Whether an FSM-432 changes its display or echoes the message remains unverified.
 
 ### Editor behavior from this build
 
 | Method in `RemoteViewController` | Finding and implementation |
 | --- | --- |
-| `presetBankIUpDownButtonAction:` | Bank changes update the temporary preset, preserving the letter. Preset changes select it outside MIDI Learn. `setBankNumber:` and `setTempPresetNumber:` wrap at 32 banks and 128 slots. |
+| `presetBankIUpDownButtonAction:` (0x10001b3b4), `footSwitchAction:` | BANK stages the same letter in another bank. PRESET steps from the displayed position and activates it unless MIDI Learn is armed. A–D activates a letter in the staged bank. Navigation wraps at 32 banks and 128 presets. |
 | `updateFootSwitchDisplays` | A pending letter blinks. `footSwitchAction:` combines the temporary bank with the chosen letter. The upper displays read the visible preset. |
 | `updateCompareIndication` | Compare disables dial, selector, effect, tap and speaker controls while preserving their indications. OpenMeister does not reproduce the separate transfer and restore calls in `buttonAction:`. |
 | `tapTempoButtonAction:` | Average up to four intervals. A pause of at least two seconds resets the series. A deviation greater than 25% from the mean starts a new series using the latest interval. Clamp to 51–1360 ms. [Tests](../test/tap_tempo_test.dart) cover the boundaries. OpenMeister retains the fraction until choosing a [native time code](#delay-time-and-tempo). |
+| `chickenAction:` (0x10001c590), `buttonAction:` (0x10001b930) | The Power Soak selector and Speaker Off button call the global or preset setter directly. The transfer alert belongs to a separate branch. |
 | `checkPresetDifference` | Exclude global Resonance, Presence and Power Soak from the preset change marker when their modes apply. OpenMeister still compares stored banks byte for byte. |
 | `knobAction:` | Moving Modulation Intensity, Delay Level or Reverb sets the matching switch on in the app. Rate, type, time and feedback do not do this. OpenMeister follows that behavior above zero and keeps its existing minimum-level bypass convention. The official setter alone cannot establish the audible result or the switch state returned by the amp at zero. |
 
+Static inspection traced `footSwitchAction:` (`0x10001b204`) through `setActivePresetNumber:` (`0x100016224`) to `GM40Access.changePreset:` (`0x10002cf60`). The ordinary AMP path calls `sendPresetChange:` directly. No Preview or Recall prompt appeared in the inspected code. The APP path calls `transferEditPreset`. OpenMeister keeps APP browsing local and offers explicit Audition. Its [preset list](editor.md#when-the-editor-asks-for-confirmation) retains Preview. Hardware Store still uses an explicit destination and a verified backup. These are intentional differences.
+
+In GM40Remote 1.1.1 (25022702), the AMP branch with MIDI Learn on calls `saveBackupPreset:` (`0x10002cce4`) then `sendPresetChange:` (`0x10002e714`). No destination Power Soak comparison was visible on this path. The picker handles overwrite separately. This static trace does not establish what happens to current output on a physical Store.
+
+The official app has a full-bank transfer. The confirmation asks whether to overwrite all presets in the amp. The installed build contains `startActiveMemoryTransfer` (`0x10002e0c8`) and `sendActiveTransferMemoryPreset` (`0x10002e6b4`). These are static observations. They do not establish the wire sequence or how the amp handles a change in stored Power Soak. The [Hughes & Kettner preset guide](https://hughes-and-kettner.com/presets/) also describes transferring a whole library and recommends a backup first.
+
 `GM40Access.storeEditPreset` at `0x10002d644` sets the level of each bypassed effect to zero before choosing the destination memory. This applies to Modulation Intensity, Delay Level and Reverb. The editor applies this rule to an explicit Store of an edited tone. Raw bank restores and copies of the stored side of Compare keep their original records.
+
+`GlobalSettingsMenuTVC.powerSoakGlobalSwitchAction:` at `0x10000d934` sets the mode and requests settings directly. Static inspection found no confirmation in these three power controls. This does not verify runtime behavior.
 
 `GlobalSettingsMenuTVC.defaultButtonAction:` at `0x10000d9c0` selects Omni on, MIDI index 0 (displayed as channel 1), global power amp EQ off and Global Power Soak off. The handler then requests settings (`10`). A separate `parameterUpdate:` path can send configuration. Static inspection cannot establish the order of messages on a connected rig. Verify with `otool -tvV` and the selector references in `__TEXT __objc_stubs` on the same build.
 
@@ -63,7 +80,7 @@ The import handler `GM40LibraryContainer.importURL:` at `0x10002253c` accepts bo
 
 ### Library actions
 
-These are static observations from GM40Remote 1.1.1 (25022702). They describe which actions exist in this build. They do not confirm iPad share destinations or the contents of an official re-export.
+These are static observations from GM40Remote 1.1.1 (25022702). They describe which actions exist in this build. The [Mac Share test](verification.md#official-edit-and-share-export) separately verified one exported bank. Share destinations on a physical iPad remain untested.
 
 | Controller | Evidence | OpenMeister behavior |
 | --- | --- | --- |

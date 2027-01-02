@@ -650,7 +650,7 @@ void main() {
         await verify();
         await settings();
         expect(route.allowsRecall && route.allowsPower, isTrue);
-        expect(route.allowsPowerTransfer, isFalse);
+        expect(route.allowsReservedTransfer, isFalse);
         for (final invalid in [
           [0xc1, 3],
           [0xb1, 30, 93],

@@ -171,6 +171,24 @@ void main() {
     expect(session.values[56], 100);
   });
 
+  test('delay pairs match the six wired firmware 1.16 observations', () {
+    session.connect((_) async => fail('Unexpected output'));
+    reportPanel();
+    // Ordered samples from docs/verification.md, including the 63/64 boundary.
+    for (final (high, low, code) in [
+      (55, 0, 110),
+      (55, 64, 111),
+      (56, 63, 112),
+      (56, 127, 113),
+      (56, 0, 112),
+      (57, 64, 115),
+    ]) {
+      session.receive([0xb0, 4, high]);
+      session.receive([0xb0, 36, low]);
+      expect(session.rawValues[4], code, reason: 'CC4=$high, CC36=$low');
+    }
+  });
+
   test('a local time edit breaks a pending CC4 and CC36 pair', () {
     session.connect((_) => throw StateError('no echo'));
     reportPanel();
@@ -297,6 +315,46 @@ void main() {
       expect(session.error, contains('unplugged'));
     },
   );
+
+  test('FSM preset echoes never replace Program Change or report an error', () {
+    session.connect((_) async => fail('Unexpected output'));
+    reportPanel();
+    // Synthetic host-to-FSM message. Never send this fixture to a device.
+    List<int> echo(int slot) {
+      final data = [0xf0, 0, 0x20, 0x44, 0, 0x10, 0, 5, 0, 4, 90, 0, slot];
+      return [...data, data.fold<int>(0, (a, b) => a ^ b) & 127, 0xf7];
+    }
+
+    var updates = 0;
+    session.addListener(() => updates++);
+    for (var slot = 0; slot < 128; slot++) {
+      session.receive(echo(slot));
+    }
+    expect(session.error, isNull);
+    expect(updates, 0);
+    expect(session.slot, 0);
+    expect(session.pendingProgram, isNull);
+    session.receive([0xc0, 93]);
+    expect(session.pendingProgram, 93);
+    final before = updates;
+    session.receive(echo(93));
+    session.receive(echo(2));
+    expect(session.pendingProgram, 93);
+    expect(updates, before);
+    expect(session.error, isNull);
+    // Other devices and malformed messages still use normal validation.
+    for (final offset in [4, 7, 8, 9, 10, 11, 12, 13, 14]) {
+      final invalid = echo(93);
+      invalid[offset] ^= offset == 12 ? 128 : 1;
+      if (offset < 13) {
+        invalid[13] = invalid.take(13).fold<int>(0, (a, b) => a ^ b) & 127;
+      }
+      final previous = updates;
+      session.receive(invalid);
+      expect(updates, previous + 1, reason: 'byte $offset');
+      expect(session.error, isNotNull, reason: 'byte $offset');
+    }
+  });
 
   test(
     'passive identity, ignored foreign messages and safe query queue',

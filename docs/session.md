@@ -7,12 +7,12 @@
 | Action | Offline | Simulator | Physical, initial | Physical, live enabled |
 | --- | --- | --- | --- | --- |
 | Edit a parameter | Local draft | CC, native level or Delay Time to model | Local draft | Listed controls only, others local |
-| Select a slot | Local selection | Program change to model | Preview snapshot if available | Preview snapshot if available |
+| Select a slot | Local selection | Program change to model | Checked recall or local Preview | Checked recall or local Preview. Both end Live. |
 | Load a preset | Local draft | Model buffer | Local draft | Local draft |
 | Store or restore through session | Refused | Model bank | Refused | Refused |
 | Refresh, bank or config query | Unavailable | Model replies | Read requests | Read requests |
 
-The table describes direct session controls. The APP catalog and confirmed bank transfer workflow are separate. **Preview never recalls a physical preset.** Choose [Review recall](device-controls.md#recall-and-power-soak) to send a Program Change after confirming the target and checking Store is off. An armed amplifier can treat it as Store.
+The APP catalog and confirmed transfers are separate. [Panel navigation](editor.md#browse-banks-and-presets) can issue a checked Program Change even with Live off. Preview keeps panel steps local. Check the physical Store light first. The editor blocks Program Change if it detects armed Store.
 
 ### Wired MIDI beta
 
@@ -20,7 +20,7 @@ Every physical route starts with monitoring and reads. All platforms use the sam
 
 Live covers [21 controls](../lib/midi/live_controllers.dart). [Eleven levels](protocol.md#native-levels) and [Delay Time](protocol.md#native-delay-time) use 256-step native writes, including Revert, Redo and APP Audition. The remaining controls use CCs. Live requires explicit opt-in, a current panel, an idle session and no observed armed Store. A full settings report with AMP Omni off and a different receive channel blocks or revokes Live. A tone refresh or compact report cannot lift a known mismatch. This check also applies to mute and pedal commands just before sending. Recall and Power Soak require positive receiver confirmation.
 
-CC7, 9 and 20 have separate confirmation paths. CC30 and Program Change each need separate review and panel readback. Neither is a Live edit. Global EQ and Global Power Soak each require a separate [settings review](device-controls.md#sound-and-settings). Volume can change even without a power command. The [guarded transfer workflow](protocol.md#asynchronous-store-and-restore) handles approved stored-slot operations independently of Live and rejects changes to destination power or opaque bits.
+CC7 and CC20 send a staged value on **Send**. CC9 is a direct toggle. Select a level to send CC30 directly. A panel recall or **Recall N** in the list sends Program Change. Both require panel readback. Neither is a Live edit. [Global EQ and Global Power Soak](device-controls.md#sound-and-settings) apply immediately. Volume can change even without a power command. The [guarded transfer workflow](protocol.md#asynchronous-store-and-restore) handles approved stored-slot operations independently of Live and allows reviewed changes to stored Power Soak. It rejects changes to opaque bits.
 
 Each native driver write has an eight-second deadline once it reaches the front of the queue. An expired handoff retires the route and cancels queued output. Already delivered bytes may have taken effect. If Live ends with edits still in flight, the editor discards their optimistic status and requires another panel read. Store cannot capture a pending edit.
 
@@ -82,7 +82,7 @@ An earlier supervised wired test used the CC Live path to send channel 1 CC29 va
 
 ## Confirmed single changes
 
-[PhysicalOperation](../lib/session/physical_operation.dart) and the [transport permit](../lib/midi/guarded_write.dart) provide a separate path for one confirmed change. A panel report is required on the selected route. Local previews and failures invalidate the panel. Preparation freezes the exact bytes without sending them. A Global Mute tap authorizes at most one CC 9. Other actions require a separate review. A route change, intervening panel update or observed Store indication invalidates the proposal. Dispatch revokes Live. No automatic retry follows a timeout or mismatch.
+[PhysicalOperation](../lib/session/physical_operation.dart) and the [transport permit](../lib/midi/guarded_write.dart) provide a separate path for one confirmed change. A panel report is required on the selected route. Local previews and failures invalidate the panel. Preparation freezes the exact bytes without sending them. A Global Mute tap authorizes at most one CC 9. A single-use permit still checks direct actions. A route change, intervening panel update or observed Store indication invalidates the proposal. Dispatch revokes Live. No automatic retry follows a timeout or mismatch.
 
 | Change | Required feedback |
 | --- | --- |
@@ -113,11 +113,13 @@ All 13 libraries passed, covering 1,664 slots. This establishes internal consist
 
 ## Audition and comparison
 
-**Audition APP slot** in Global Settings loads the APP edit buffer directly into the simulator. On a physical connection it requires Live and separate confirmation because it can change volume. The editor reads full settings, sends channel first and effects levels before bypass switches, then requests the edit buffer and turns Live off. It sends no Power Soak, mute, program change or preset write. Before each Presence or Resonance change the app checks that EQ is still local.
+**Audition APP slot** in Global Settings loads the APP edit buffer directly into the simulator. On a physical connection it requires Live and starts immediately. It can change volume. The editor reads full settings, sends channel first and effects levels before bypass switches, then requests the edit buffer and turns Live off. It sends no Power Soak, mute, program change or preset write. Before each Presence or Resonance change the app checks that EQ is still local.
 
 With global EQ indicated, an earlier wired 19-control CC sequence omitted CC24 and CC25. The [offline analyzer](../tool/analyze_setup.dart) checks 19 echoes, 11 native reports and two matching panel reads. Mid and Treble low bits changed alongside Reverb. Separate diagnostic restores returned all three fields to baseline. The 21-control local-EQ variant still needs hardware checks. The updated native Audition sequence has [simulated coverage](../test/wired_audition_test.dart) only. A partial audition can leave a partially changed sound. Never replay it automatically.
 
-On reconnect, Compare uses the last explicit AMP backup for that port pair. An imported file or a backup made during transfer review cannot replace that reference. Verify the connected unit because ports can be reused. For a changed slot, hold Store with Compare on to review restoring the earlier sound. A physical Store still needs a separate typed confirmation. With Compare off, you can copy the stored AMP tone into APP. See [audition tests](../test/audition_test.dart) and [workstation tests](../test/workstation_test.dart).
+[Compare](editor.md#compare-presets) keeps a temporary reference separate from the panel and the bank. A late slot reply is ignored after an edit, cancellation, memory switch, program change or disconnection.
+
+On reconnect, Compare can use the last explicit AMP backup for that port pair when a known slot has changed. An imported file or a backup made during transfer review cannot replace that reference. Verify the connected unit because ports can be reused. For a changed slot, hold Store with Compare on to restore the earlier sound. In Simulator this happens immediately. Transfer also replaces the simulator bank immediately. Use Compare first to inspect differences. Physical Store requires one confirmation after paired reads. With Compare off, you can copy the stored AMP tone into APP. See [audition tests](../test/audition_test.dart) and [workstation tests](../test/workstation_test.dart).
 
 ## Session safety tests
 

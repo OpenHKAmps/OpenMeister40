@@ -2,9 +2,9 @@ part of 'amp_session.dart';
 
 enum _PhysicalAction { recall, mute, soak, settings, pedal }
 
-/// Frozen payload for one explicit confirmation. Preparation performs no I/O.
+/// Frozen payload for one user action. Preparation performs no I/O.
 ///
-/// Give [message] to the transport's write planner. After confirmation, pass
+/// Give [message] to the transport's write planner. After any required review, pass
 /// that plan's single-use permit sender to [execute]. Only the write goes
 /// through the permit. Verification reads use the established read route.
 final class PhysicalOperation {
@@ -23,8 +23,8 @@ final class PhysicalOperation {
   final List<int> message;
 
   /// The Global Mute button itself authorizes exactly one checked CC 9.
-  /// Other physical operations still require a separate review.
   bool get isMute => _kind == _PhysicalAction.mute;
+  bool get isRecall => _kind == _PhysicalAction.recall;
 
   bool get hasReadback => _kind != _PhysicalAction.pedal;
   final AmpSession _amp;

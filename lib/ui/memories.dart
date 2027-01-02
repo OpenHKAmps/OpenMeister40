@@ -15,11 +15,13 @@ class Memories extends StatefulWidget {
   const Memories({
     super.key,
     required this.catalog,
+    this.onReadFactory,
     this.appMemory,
     this.appSlot,
     this.onExportSelection = exportMemories,
   }) : assert((appMemory == null) == (appSlot == null));
   final Catalog catalog;
+  final Future<bool> Function()? onReadFactory;
   final Future<bool> Function(BuildContext, List<Memory>) onExportSelection;
 
   /// The editor's APP selection when the Library was opened. Only this
@@ -401,7 +403,10 @@ class _MemoriesState extends State<Memories> {
               : () => Navigator.push<void>(
                   context,
                   MaterialPageRoute(
-                    builder: (_) => BankCatalogue(catalog: catalog),
+                    builder: (_) => BankCatalogue(
+                      catalog: catalog,
+                      onReadFactory: widget.onReadFactory,
+                    ),
                   ),
                 ),
         ),

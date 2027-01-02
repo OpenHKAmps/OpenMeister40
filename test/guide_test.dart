@@ -90,7 +90,7 @@ void main() {
     await _search(tester, 'cc30');
     expect(_body(tester), contains('78–101  20 W\n102–127  40 W'));
     expect(_body(tester), contains('physical output'));
-    expect(_body(tester), contains('confirm POWER'));
+    expect(_body(tester), contains('applies it immediately'));
     await _search(tester, 'CC12');
     expect(_body(tester), contains('32–63  Flanger'));
     expect(_body(tester), contains('CC 26'));
@@ -100,8 +100,11 @@ void main() {
     await _search(tester, 'cc4');
     expect(_body(tester), contains('51–1360 ms'));
     await _search(tester, 'cc36');
-    expect(find.textContaining('Third-party observation'), findsOneWidget);
-    expect(_body(tester), contains('has not been verified'));
+    expect(_body(tester), contains('Six pairs sent from a computer'));
+    expect(
+      _body(tester),
+      contains('haven’t tested taps on a physical FSM-432'),
+    );
     await _search(tester, 'cc16');
     expect(_body(tester), contains('slots 1–128'));
     await _search(tester, 'cc80');
@@ -113,19 +116,37 @@ void main() {
   ) async {
     await tester.pumpWidget(const MaterialApp(home: AmpGuide()));
     await _search(tester, 'try the simulator');
+    // Workflow searches can also find related topics, such as Store.
+    expect(find.text('Connect MIDI or try the simulator'), findsOneWidget);
     expect(
-      _body(tester),
-      contains('Global Settings → Midi channel → MIDI connection'),
+      find.textContaining('Global Settings → Midi channel → MIDI connection'),
+      findsOneWidget,
     );
-    expect(_body(tester), contains('simsim and press Enter'));
+    expect(find.textContaining('simsim and press Enter'), findsOneWidget);
     await _search(tester, 'find MIDI devices');
     expect(_body(tester), contains('Read current tone'));
     await _search(tester, 'listen after WPS');
     expect(_body(tester), contains('Connect WMI-1'));
     await _search(tester, 'preset catalogue');
     expect(_body(tester), contains('Duplicate'));
+    await _search(tester, '.gm36memory');
+    expect(_body(tester), contains('Library → Import'));
+    expect(_body(tester), contains('18 W becomes 20 W and 36 W becomes 40 W'));
+    expect(_body(tester), contains('Import copy to add the library or Cancel'));
+    await _search(tester, 'Compare temporary reference');
+    expect(_body(tester), contains('cannot confirm the sounding preset'));
+    expect(_body(tester), contains('Store is disabled'));
     await _search(tester, 'Compare with active');
+    expect(_body(tester), contains('Compare Memories'));
+    expect(_body(tester), contains('#128'));
     expect(_body(tester), contains('requires two raw banks'));
+    await _search(tester, 'Show exact values');
+    final comparison = _body(tester);
+    expect(comparison, contains('read-only'));
+    expect(comparison, contains('native precision'));
+    expect(comparison, contains('Show exact values is on by default'));
+    expect(comparison, contains('Increased, Decreased and Other'));
+    expect(comparison, contains('Expand all and Collapse all'));
     await _search(tester, 'Export SysEx');
     final exportTopics = tester
         .widgetList<SelectableText>(find.byType(SelectableText))
@@ -136,7 +157,7 @@ void main() {
     expect(_body(tester), contains('no automatic rollback'));
     await _search(tester, 'physical program change');
     expect(_body(tester), contains('armed amp'));
-    expect(_body(tester), contains('Review recall'));
+    expect(_body(tester), contains('PRESET and A–D recall immediately'));
     expect(tester.takeException(), isNull);
   });
 
@@ -150,27 +171,51 @@ void main() {
           'Split ports and recognized wireless routes are monitor only',
         ),
         ('live hardware checks', '25 of 25'),
+        ('MIDI menu power failure', 'Live turns off'),
+        (
+          'read factory presets from amp',
+          'without changing your stored presets',
+        ),
+        ('Modified flag', 'Use Compare'),
+        ('reset', 'Reset APP defaults'),
         ('live hardware checks', 'discards unsent Monitor edits'),
         ('power soak and mute', 'changes only the local indicator'),
         ('store and copy presets', 'turns off Live edits'),
+        ('store and copy presets', 'holding Store requires a known slot'),
+        ('store and copy presets', 'Simulator saves directly'),
         ('store and copy presets', 'edit a knob to cancel'),
         ('firmware 1.16', 'All 128 presets were changed and restored'),
         ('audition APP slot', 'refreshes settings first'),
-        (
-          'edit amplifier settings defaults',
-          'requires a confirmed speaker cabinet',
-        ),
-        ('power soak mismatch', 'blocks the entire transfer'),
+        ('edit amplifier settings defaults', 'tap Apply changes'),
+        ('reserved data mismatch', 'blocks the entire transfer'),
         ('cc9', '16-byte settings report'),
         ('cc9', 'stays local in APP'),
         ('cc7', 'even at 127'),
         ('cc20', 'even at 127'),
         ('emulate expression', 'Physical pedals remain untested'),
+        ('emulate expression', 'Tapping Send 64'),
+        ('store and copy presets', 'tap Store to overwrite that slot'),
+        ('audition APP slot', 'can change sound and volume immediately'),
+        (
+          'amplifier setup and output power',
+          'selecting its default applies immediately',
+        ),
       ]) {
         await _search(tester, search);
         expect(find.byType(SelectableText), findsOneWidget, reason: search);
         expect(_body(tester), contains(fragment), reason: search);
       }
+      // Bank searches cover both the simulator and a physical transfer.
+      await _search(tester, 'transfer or restore a bank');
+      expect(find.textContaining('before tapping Restore'), findsOneWidget);
+      expect(
+        find.textContaining('each Power Soak change by slot'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('replaces the simulator bank immediately'),
+        findsOneWidget,
+      );
       final live = <int>[];
       for (final parameter in parameters) {
         await _search(tester, 'cc${parameter.cc}');

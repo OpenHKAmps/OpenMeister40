@@ -38,6 +38,8 @@ The possible short ACK exception appears below.
 | --- | --- | ---: | --- |
 | 00 | Editor | 15 | Request one slot with 00 00 ss or edit buffer with 7F 7F 00 |
 | 01 | Editor | 12 | Request all 128 slots |
+| 11 | Editor | 12 | Explicit factory bank request on a verified wired route |
+| 51 | Amp | 4108 | Factory bank. Keep separate from the stored user bank. |
 | 10 | Editor | 12 | Request configuration |
 | 04 | Either | 15 | Controller ID, high and low parts of raw value |
 | 40 | Either | 47 | Three address bytes, one 32-byte record |
@@ -45,7 +47,7 @@ The possible short ACK exception appears below.
 | 4F | Amp | 12 or 13 | Status 7F indicates ACK, others treated as failure. The 12-byte variant lacks a check byte. |
 | 50 | Either | 14 or 16 | Conflicting configuration layouts below |
 
-Only 00, 01 and 10 request shapes pass `GmSysex.isReadRequest`. The decoder also accepts frames used only by simulators, diagnostics or third-party editors. A decoded message does not authorize transmission. In particular, the [wired policy](../lib/midi/guarded_write.dart) does not expose arbitrary command 04 parameter writes or 40 edit-buffer writes.
+Only 00, 01, 10 and 11 request shapes pass `GmSysex.isReadRequest`. The decoder also accepts frames used only by simulators, diagnostics or third-party editors. A decoded message does not authorize transmission. In particular, the [wired policy](../lib/midi/guarded_write.dart) does not expose arbitrary command 04 parameter writes or 40 edit-buffer writes.
 
 ### Native levels
 
@@ -57,7 +59,7 @@ The [Live permit](../lib/midi/live_permit.dart) constructs command `0x04` with p
 
 The [Live permit](../lib/midi/live_permit.dart) accepts a delay code from 0 to 255 on an identified wired GM40 with control 4 enabled. It constructs command `04` with payload `04 (code >> 7) (code & 127)`. The second `04` selects Delay Time. Only the dedicated method can issue this native edit. The ordinary Live sender accepts CCs only. Pending native edits use the same queue and revocation checks as CCs.
 
-[Wired readback](verification.md#wired-delay-time) confirmed odd codes that a standalone CC4 skipped. Incoming CC4 sets the high seven bits and clears the low bit. A paired CC36 can supply that bit. The editor does not generate CC36.
+[Wired readback](verification.md#wired-delay-time) confirmed odd codes that a standalone CC4 skipped. Incoming CC4 sets the high seven bits and clears the low bit. A paired CC36 can supply that bit, as [six wired checks](verification.md#factory-bank-and-native-controls) showed. The editor does not generate CC36.
 
 ### Modulation type and rate
 
@@ -90,13 +92,13 @@ comparison nor repeated equal addresses establish which program was recalled.
 
 OpenMeister displays this hint only after a requested panel and successful
 model identification. A conflicting unsolicited panel clears the hint. A requested panel with a different address clears the previously known slot. Choose a destination explicitly before storing.
-Program announcements and explicit previews take precedence. The hint never
+Program announcements and explicit previews take precedence. [Compare](editor.md#compare-presets) can use the hint to read one stored reference. The hint can also anchor an explicit [panel step](editor.md#browse-banks-and-presets). The hint never
 sets the active slot, updates a stored record or selects a write target.
 See [measurements and limits](verification.md#startup-preset-address).
 
 Program Change can **store** when the physical
 STORE switch is armed, so exclude Program Change even for preview during
-read-only operation. For an [explicitly confirmed recall](commands.md#output-checks), the app checks the requested slot against two solicited panels, compares all 32 tone bytes and checks status again. Power Soak checks one requested panel for the same address as the verified tone and the requested sector in bits 4–6 of byte 31. The app allows 200 ms for echoes before the first panel query. This delay is an implementation choice. The minimum interval has not been measured. [On firmware 1.16](verification.md#wired-recall-and-power-soak) CC30 values 62 and 93 produced parameter replies of 64 and 95 respectively. The app accepts same-sector feedback before requesting the first panel. Once that request goes out, even a matching repeat program announcement interrupts verification.
+read-only operation. For a [panel or list recall](commands.md#output-checks), the app checks the requested slot against two solicited panels, compares all 32 tone bytes and checks status again. Power Soak checks one requested panel for the same address as the verified tone and the requested sector in bits 4–6 of byte 31. The app allows 200 ms for echoes before the first panel query. This delay is an implementation choice. The minimum interval has not been measured. [On firmware 1.16](verification.md#wired-recall-and-power-soak) CC30 values 62 and 93 produced parameter replies of 64 and 95 respectively. The app accepts same-sector feedback before requesting the first panel. Once that request goes out, even a matching repeat program announcement interrupts verification.
 
 A Program Change echo can be followed by a stored record (`00 00 nn`). With global EQ enabled, that record's Resonance and Presence differed from the [requested live values](verification.md#global-eq-across-recalls). Read the edit buffer (`7F 7F nn`) to check the sounding settings. Compare the native pairs at offsets 10–11 and 12–13 before converting to seven-bit CC values.
 
@@ -136,16 +138,27 @@ An absent echo alone cannot establish a failed command.
 [GM40Remote 1.1.1](research.md#installed-app-inspection) queues identity, settings and the edit buffer in `GM40Access.sendInitialRequests`. The app’s 50 ms queue timer is not an amplifier response deadline. The firmware path expects identity member `09 00`. The ordinary manufacturer-specific reply uses endpoint `0A`.
 
 - The official parameter builder uses SysEx `04`. Its internal Store command uses parameter 16 and MIDI Learn uses parameter 80. These are separate from the [reported incoming CC numbers](parameters.md). Keep the Store safety check and never emit either internal command to discover behavior.
-- The official preset transfer uses an addressed `40` record and advances on `4F` status `7F`. The app’s factory-bank path is separate from a normal user-bank read. OpenMeister does not request factory data.
+- The official preset transfer uses an addressed `40` record and advances on `4F` status `7F`. The app’s factory-bank path is separate from a normal user-bank read. Only the [catalogue action](libraries.md#read-factory-presets) requests factory data.
 - The official single-parameter sender has an additional footswitch path for sound channel, modulation, delay and boost. During preset transfer, separate ignore flags can suppress modulation, delay and reverb switch feedback. The shared reset timer is 500 ms. This is a property of the app, not a device timing requirement. No FSM-432 trace has confirmed the routing. OpenMeister does not copy that traffic or discard incoming controls based only on a timer.
 - The official app treats a preset level, a knob gesture and a bypass flag differently. OpenMeister uses the [editor rules](research.md#editor-behavior-from-this-build) for gestures. An incoming level report is never a request to transmit a bypass command.
+
+## Official MIDI field inspection
+
+Static observations from [GM40Remote 1.1.1 (25022702)](research.md#installed-app-inspection). Addresses are from the installed ARM64 executable. A message builder establishes app behavior. Hardware acceptance requires a separate measurement.
+
+- `getPresetDumpParametersFromData:` at `0x10000c260` skips offsets 26–29. The single-preset builder at `0x10000b2c8` initializes those bytes to zero. Offset 30 carries only bit 7 of the combined channel value in its low bit (Noise Gate). No other bits there have an assigned control in the inspected codec. Preserve the original bytes on round trips.
+- `midiControllerMap` and `midiKeyMap` contain no entry for 36. Delay uses field 4. Modulation type and rate share field 12. The app maps Store to 16 and MIDI Learn to 80. These are native parameter IDs, distinct from standard MIDI CC assignments.
+- `sendPresetChange:` at `0x10002e714` pairs Program Change with a SysEx `04` message for decimal field 90 carrying the preset number. It uses the FSM message builder (family member bytes `00 05`). This does not establish a second recall command for the amp.
+- `appMsgFactoryPresetRequest` at `0x10000a77c` constructs command `11` hex. The dictionary decoder expects a 4,096-byte payload for `51` hex and labels it as factory presets. The normal user bank uses `01` and `41`. [Wired checks](verification.md#factory-bank-and-native-controls) confirmed the separate reply on firmware 1.16.
+
+An offline check of 53 private source files found 89 valid full-bank replies (one distinct bank) and 168 single-record replies. All 11,560 record occurrences (124 distinct records) had zeros at 26–29 and in bits 1–6 of byte 30. The sample included repeated reads of one amp. It cannot establish what other firmware uses these bits for. None of the 86 native parameter replies contained an unrecognized field.
 
 ## Configuration candidates
 
 See [setup editing](settings.md) for the published long fixture, strict bit
 masks, field-preservation rules and why compact editing stays offline.
 
-The wired GM40 returned four payload bytes. Byte 0 contains the zero-based receive channel in the low nibble and Omni in bit 4. Changes to both were read back. Isolated switch experiments established byte 1 bits 0–3 in order as **global mute, modulation bypass, delay bypass and reverb bypass**. This differs from the order assumed in fredzo's editor. Channel and Omni changes preserve byte 2 and send zero in the status byte. Separate [wired checks](verification.md#december-30-wired-follow-up) read back changes to byte 2 bits 2 and 5 for Global EQ and Global Power Soak. The [speaker-jack observation](verification.md#display-and-midi-settings) supports byte 3 bit 0 on one amp. It cannot identify wattage or confirm the load. Learn, modified and FX Access remain provisional.
+The wired GM40 returned four payload bytes. Byte 0 contains the zero-based receive channel in the low nibble and Omni in bit 4. Changes to both were read back. Isolated switch experiments established byte 1 bits 0–3 in order as **global mute, modulation bypass, delay bypass and reverb bypass**. This differs from the order assumed in fredzo's editor. Channel and Omni changes preserve byte 2 and send zero in the status byte. Separate [wired checks](verification.md#december-30-wired-follow-up) read back changes to byte 2 bits 2 and 5 for Global EQ and Global Power Soak. The [speaker-jack observation](verification.md#display-and-midi-settings) supports byte 3 bit 0 on one amp. It cannot identify wattage or confirm the load. The [native controls check](verification.md#factory-bank-and-native-controls) observed Learn and modified changes. FX Access remains provisional.
 
 The two-byte altern67 interpretation uses inverted bits 0 and 1 of byte 0 for global soak and EQ. Byte 1 bits 0–3 mute global output, delay, reverb and modulation respectively. Its receiver accepts longer packets, so the short form may be an editor assumption. Never derive a short report by truncating a long one.
 
@@ -227,7 +240,7 @@ editor establishes the behavior of every firmware. The published firmware
 1.16 observations document a different STORE-plus-Program-Change workflow
 and do not confirm this SysEx write sequence.
 
-A separate [full bank restore](verification.md#full-bank-restore) verified all 128 changed destinations and two identical final bank reads. The [wired Store tests](../test/wired_store_policy_test.dart) use an injected driver for multi-slot and fault coverage. Physical permits require two matching bank reads on the route, a fresh bank preflight, the addressed baseline and unchanged Power Soak and opaque bits at every changed destination. The transport requires a checked 13-byte ACK and addressed verification. The generic decoder also understands the bare 12-byte variant for offline work.
+A separate [full bank restore](verification.md#full-bank-restore) verified all 128 changed destinations with unchanged stored power levels and two identical final bank reads. The [wired Store tests](../test/wired_store_policy_test.dart) use an injected driver for multi-slot and fault coverage. Physical permits require two matching bank reads on the route, a fresh bank preflight, the addressed baseline and unchanged opaque bits at every changed destination. The addressed preset contains the reviewed source Power Soak level. It needs no CC30 or global settings write. The transport requires a checked 13-byte ACK and addressed verification. The generic decoder also understands the bare 12-byte variant for offline work.
 
 The entry point freezes two complete validated bank reports, compares all
 32 bytes per slot and creates one ascending list of changed destinations.

@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('playwright');
-const { checkWebPoll } = require('./check_web_poll.cjs');
+const { checkWebStore, checkWebRecall, checkWebPoll, checkWebCompare } = require('./check_web_poll.cjs');
 
 const read = file => fs.readFileSync(path.join(__dirname, '../web', file), 'utf8');
 const app = JSON.parse(read('manifest.json'));
@@ -84,6 +84,9 @@ async function checkBrowserAccess(context, href) {
   await button('Retry').click();
   await button('Connect amp').waitFor();
   assert.deepEqual(await page.evaluate(() => window.requests), [true, true]);
+  const offline = await page.locator('body').ariaSnapshot();
+  assert.match(offline, /No MIDI devices found/);
+  assert.doesNotMatch(offline, /MIDI access blocked|alertdialog/);
   assert.equal(await page.getByRole('slider', { name: 'Reverb level' }).getAttribute('aria-valuetext'), draft);
   assert.deepEqual(errors, []);
   await page.close();
@@ -143,6 +146,17 @@ async function checkLibraryDownload(page) {
   assert.equal(raw.suggestedFilename(), 'RoundTrip.syx');
   assert.deepEqual(fs.readFileSync(await raw.path()), report);
   console.log('Library downloaded a two-memory ZIP and an exact 4,108-byte SysEx report.');
+
+  await control('Preset catalogue').click();
+  await page.getByRole('button', { name: /Factory presets/ }).click();
+  const [reference] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    control('Choose bank').click(),
+  ]);
+  await reference.setFiles({ name: 'Reference.syx', mimeType: 'application/octet-stream', buffer: report });
+  await page.getByText(/Factory origin unverified/).first().waitFor();
+  assert.equal(await page.getByRole('dialog').count(), 0);
+  console.log('The catalogue added a local reference directly and reported its unverified origin.');
 }
 
 // Use an isolated profile and a local, self-contained Flutter build. Check the
@@ -152,10 +166,10 @@ async function checkBuiltEditor(browser) {
   const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   const base = new URL(html.match(/<base href="([^"]+)"/)[1], origin);
   assert.equal(base.origin, origin);
-  const context = await browser.newContext({
+  const makeContext = () => browser.newContext({
     serviceWorkers: 'block', viewport: { width: 1366, height: 850 },
   });
-  try {
+  const prepare = async context => {
     // Disable native MIDI throughout, including popups and reloads. Pages
     // needing Web MIDI install their own synthetic navigator property.
     await context.addInitScript(() => {
@@ -169,8 +183,40 @@ async function checkBuiltEditor(browser) {
       if (!file.startsWith(root + path.sep) || !fs.existsSync(file)) return route.abort();
       return route.fulfill({ path: file });
     });
+  };
+  const comparison = await makeContext();
+  try {
+    await prepare(comparison);
+    await checkWebCompare(comparison, base.href);
+  } finally {
+    await comparison.close();
+  }
+  const store = await makeContext();
+  try {
+    await prepare(store);
+    await checkWebStore(store, base.href);
+  } finally {
+    await store.close();
+  }
+  const recall = await makeContext();
+  try {
+    await prepare(recall);
+    await checkWebRecall(recall, base.href);
+  } finally {
+    await recall.close();
+  }
+  // The synthetic factory bank should never enter the export fixtures.
+  const connected = await makeContext();
+  try {
+    await prepare(connected);
+    await checkWebPoll(connected, base.href);
+  } finally {
+    await connected.close();
+  }
+  const context = await makeContext();
+  try {
+    await prepare(context);
     await checkBrowserAccess(context, base.href);
-    await checkWebPoll(context, base.href);
     const page = await context.newPage();
     await page.goto(base.href);
     await page.locator('#instance').waitFor({ state: 'detached' });

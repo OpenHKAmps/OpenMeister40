@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.0.0-beta.5
+
+These changes apply to macOS, Linux and the web editor.
+
+- [Store and Restore](docs/device-controls.md#store-or-restore) now save the source Power Soak level even when it differs from the AMP slot. The wired confirmation lists each affected slot and its old and new levels.
+- [Compare a single AMP preset](docs/editor.md#compare-presets) without losing edits, even when the current slot is unknown. Hold Compare to check all 128 slots.
+- [Compare Memories](docs/device-controls.md#compare-memories) shows increases, decreases and switch states side by side. Filter by change and control group. **Show exact values** is on by default.
+- Review [GM36 imports](docs/libraries.md#grandmeister-36-import) with the original and converted Power Soak levels side by side.
+- Fixed gray panels hiding expanded comparison values. Search by bank and letter, then select and copy the values.
+- [Read all 128 factory tones](docs/libraries.md#read-factory-presets) into a protected reference on a verified wired Deluxe 40.
+- Ignore validated FSM preset echoes without interrupting MIDI monitoring. Physical FSM-432 testing is pending.
+- Show when an amp menu, test mode or power failure blocks Live edits.
+- [PRESET and A–D](docs/editor.md#browse-banks-and-presets) now recall directly in AMP after checks, even with Live off. BANK stages a selection. Choose **Preview** from the preset list to browse locally.
+- Apply routine controls and Power Soak selections directly. [Confirm AMP overwrites once](docs/editor.md#when-the-editor-asks-for-confirmation). Undo individual preset changes in Manage presets.
+- Find factory presets and reset instructions separately in the offline guide.
+
 ## 1.0.0-beta.4
 
 - First [desktop downloads](https://github.com/OpenHKAmps/OpenMeister40/releases/tag/v1.0.0-beta.4) for macOS and Linux. The macOS ZIP is universal, ad hoc signed and not notarized. Linux packages include AppImage and Debian builds for x86-64 and ARM64. The [tagged source](https://github.com/OpenHKAmps/OpenMeister40/tree/v1.0.0-beta.4) includes the packaging tools.

@@ -47,8 +47,9 @@ class Workstation extends ChangeNotifier {
         }
       }
       midi.holdDraft(amp.recoveredDraft);
-      // A fresh unnumbered panel can replace a known local preview.
-      if (!slotKnown) comparing = false;
+      // Periodic settings reports must not dismiss a read-only comparison.
+      // A different program or a lost reference must end it immediately.
+      if (comparing && !_comparisonCurrent) _endComparison();
       notifyListeners();
     });
     app.addListener(notifyListeners);
@@ -108,7 +109,29 @@ class Workstation extends ChangeNotifier {
   bool _polling = false;
   Future<void>? _startupReads;
   var _settingsRead = _SettingsRead.ifMissing;
-  bool comparing = false;
+  bool _comparing = false;
+  bool get comparing => _comparing;
+  Object? _comparisonRead;
+  ({
+    int slot,
+    int? reported,
+    bool known,
+    Map<int, int> raw,
+    Map<int, int> controls,
+  })?
+  _reference;
+
+  /// A requested record can supply a comparison without confirming which
+  /// slot is sounding. Keep it separate from both the panel and the bank.
+  int? get comparisonSlot => slotKnown ? null : _reference?.slot;
+
+  /// Only use an unconfirmed address from an identified amplifier. Other
+  /// monitor routes can still choose a reference explicitly.
+  int? get compareTarget => slotKnown
+      ? slot
+      : midi.verifiedIdentity != null
+      ? amp.panelSlotHint
+      : null;
   bool globalEq = false;
   bool globalSoak = false;
   bool muted = false;
@@ -161,11 +184,13 @@ class Workstation extends ChangeNotifier {
   }
 
   Map<int, int>? get original {
+    if (_reference case final reference?) return reference.controls;
     if (!slotKnown) return null;
     return hardware ? previous?.values ?? amp.bank[slot] : preset.values;
   }
 
   Map<int, int>? get _storedRaw {
+    if (_reference case final reference?) return reference.raw;
     if (!slotKnown) return null;
     return hardware
         ? previous?.toSysex() ?? amp.rawBank[slot]
@@ -180,9 +205,7 @@ class Workstation extends ChangeNotifier {
       return preset.delayMs;
     }
     if (comparing && previous != null) return previous!.delayMs;
-    final value = hardware && comparing
-        ? (amp.rawBank[slot]?[4])
-        : buffer.rawValues[4];
+    final value = rawValues[4];
     return delayMsForCode(value ?? 0).round();
   }
 
@@ -240,7 +263,7 @@ class Workstation extends ChangeNotifier {
       checkSource();
     }
     _resolved.add(target);
-    comparing = false;
+    _endComparison();
     notifyListeners();
   }
 
@@ -478,7 +501,7 @@ class Workstation extends ChangeNotifier {
       amp.markUnreachable();
       _schedulePanelRetry();
       _settingsRead = _SettingsRead.ifMissing;
-      comparing = false;
+      _endComparison();
       notifyListeners();
     } finally {
       _polling = false;
@@ -556,7 +579,7 @@ class Workstation extends ChangeNotifier {
       _interruptedRoute = null;
       amp.connect(midi.send, preserveDraft: restoring);
       hardware = !restoring || _wasHardware;
-      comparing = false;
+      _endComparison();
       _pending = null;
       _loadBaseline();
       _startupReads = Future.wait([
@@ -571,7 +594,7 @@ class Workstation extends ChangeNotifier {
       _wasHardware = hardware;
       amp.disconnect(preserveDraft: retrying);
       hardware = false;
-      comparing = false;
+      _endComparison();
       _pending = null;
     }
     if (midi.verifiedIdentity != null) {
@@ -597,7 +620,7 @@ class Workstation extends ChangeNotifier {
       _loadBaseline();
     }
     hardware = simulate;
-    comparing = false;
+    _endComparison();
     _pending = null;
     notifyListeners();
   }
@@ -607,13 +630,13 @@ class Workstation extends ChangeNotifier {
     // explicitly, but changing views must never expose an old Live grant.
     if (amp.live) amp.disableLive();
     hardware = !hardware;
-    comparing = false;
+    _endComparison();
     notifyListeners();
   }
 
   void recall(int index) {
     _pending = null;
-    comparing = false;
+    _endComparison();
     if (hardware && !amp.simulated && !amp.bank.containsKey(index)) {
       throw StateError('Back up AMP before previewing stored slots.');
     }
@@ -630,7 +653,7 @@ class Workstation extends ChangeNotifier {
   /// Change time alone, leaving the delay bypass and level untouched.
   void editDelayTime(int code) {
     _pending = null;
-    comparing = false;
+    _endComparison();
     buffer.editDelayTime(code);
   }
 
@@ -645,7 +668,7 @@ class Workstation extends ChangeNotifier {
     // A destination chosen after another edit must not silently store the
     // earlier snapshot. The user can re-arm with the current tone.
     _pending = null;
-    comparing = false;
+    _endComparison();
     final target = buffer;
     // Capture bypass before the level update can change the indicator.
     // Incoming MIDI goes through the session and never synthesizes a send.
@@ -663,35 +686,101 @@ class Workstation extends ChangeNotifier {
     if (adjustSwitch) target.edit(toggle, enabled);
   }
 
-  void compare() {
-    if (!slotKnown) {
-      throw StateError(
-        'AMP slot unknown. Preview a preset or hold COMPARE to check all 128 slots.',
-      );
+  bool get _comparisonCurrent {
+    final ref = _reference;
+    if (ref == null) return slotKnown;
+    return hardware &&
+        amp.panelCurrent &&
+        slotKnown == ref.known &&
+        compareTarget == ref.reported;
+  }
+
+  void _endComparison() {
+    _comparisonRead = null;
+    _reference = null;
+    _comparing = false;
+  }
+
+  /// Toggle the faceplate without selecting, previewing or recalling a slot.
+  /// A known slot keeps the existing previous-backup comparison. If a bank
+  /// has not been loaded, one addressed read supplies the stored tone.
+  Future<void> compare({int? referenceSlot}) async {
+    if (comparing || _comparisonRead != null) {
+      _pending = null;
+      _endComparison();
+      notifyListeners();
+      return;
     }
-    if (original == null) throw StateError('Back up the AMP memory first.');
-    // Store captures whichever side of Compare was visible when armed.
+    final reported = compareTarget;
+    final target = referenceSlot ?? reported;
+    if (target == null) return; // The editor offers the comparison picker.
+    if (referenceSlot != null && (reported != null || !hardware)) return;
+    RangeError.checkValueInInterval(target, 0, 127, 'target');
+    if (original == null) {
+      if (!amp.panelCurrent || !amp.connected || _transfer != null) {
+        throw StateError('Read the current AMP tone before comparing.');
+      }
+      final token = _comparisonRead = Object();
+      final route = midi.routeRevision;
+      final generation = amp.routeGeneration;
+      final revision = amp.toneRevision;
+      final known = slotKnown;
+      final identity = midi.verifiedIdentity;
+      bool current() =>
+          identical(token, _comparisonRead) &&
+          hardware &&
+          amp.panelCurrent &&
+          amp.routeGeneration == generation &&
+          midi.routeRevision == route &&
+          identical(midi.verifiedIdentity, identity) &&
+          amp.toneRevision == revision &&
+          slotKnown == known &&
+          compareTarget == reported;
+      try {
+        final cached = amp.rawBank[target];
+        if (cached == null && amp.connectionCheck != null) {
+          await waitForConnectionCheck();
+          if (!current()) return;
+        }
+        final raw = cached ?? (await amp.requestPreset(target)).values;
+        if (!current()) return;
+        _reference = (
+          slot: target,
+          reported: reported,
+          known: known,
+          raw: raw,
+          controls: Map.unmodifiable(AmpSession.storedControls(raw)),
+        );
+      } on StateError {
+        if (current()) rethrow;
+        return;
+      } finally {
+        if (identical(_comparisonRead, token)) _comparisonRead = null;
+      }
+    }
     _pending = null;
-    comparing = !comparing;
+    _comparing = true;
     notifyListeners();
   }
 
   Gm40Preset _snapshot() {
+    if (comparisonSlot != null) {
+      throw StateError('Exit Compare before storing a preset.');
+    }
     if (!hardware) {
       return comparing ? preset : preset.withRaw(buffer.storeValues);
     }
     if (comparing && previous != null) return previous!;
-    if (!amp.hasStoreSource && !(comparing && amp.rawBank.containsKey(slot))) {
+    if (!amp.hasStoreSource && !(comparing && _storedRaw != null)) {
       throw StateError(
         'Read the current amp tone or preview a stored slot first.',
       );
     }
-    return Gm40Preset.fromSysex(
-      comparing ? amp.rawBank[slot]! : amp.storeValues,
-    );
+    return Gm40Preset.fromSysex(comparing ? _storedRaw! : amp.storeValues);
   }
 
   void arm() {
+    _comparisonRead = null;
     _pending = storing ? null : _snapshot();
     if (storing && amp.live) amp.disableLive();
     notifyListeners();
@@ -724,7 +813,7 @@ class Workstation extends ChangeNotifier {
       }
     }
     _pending = null;
-    comparing = false;
+    _endComparison();
     recall(destination);
   }
 
@@ -835,6 +924,40 @@ class Workstation extends ChangeNotifier {
     r'(?: • \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}(?:\d{3})?)+$',
   );
 
+  /// Add a read-only reference, never a recovery baseline or active library.
+  /// The factory report has no titles. Keep its digest for deduplication.
+  Future<bool> importFactoryPresets() async {
+    final identity = midi.verifiedIdentity;
+    final route = amp.routeGeneration;
+    void checkRoute() {
+      if (identity == null ||
+          !identical(identity, midi.verifiedIdentity) ||
+          route != amp.routeGeneration ||
+          amp.simulated ||
+          storing) {
+        throw StateError(
+          'Connect a verified Deluxe 40 and finish Store first.',
+        );
+      }
+    }
+
+    checkRoute();
+    if (amp.connectionCheck != null) await waitForConnectionCheck();
+    checkRoute();
+    final bytes = await amp.readFactoryBank();
+    checkRoute();
+    final digest = sha256.convert(bytes).toString();
+    if (catalog.hasReference(digest)) return false;
+    final factory = GmSysex.decode(bytes).factoryBank;
+    final library = Gm40Library(
+      name: 'Factory presets (GM40)',
+      readOnly: true,
+      presets: [for (final slot in factory) Gm40Preset.fromSysex(slot.values)],
+    );
+    await catalog.addReference(Memory(library, factoryReport: bytes), digest);
+    return true;
+  }
+
   Future<void> backup() async {
     if (hardware && !amp.simulated) {
       await _protect(amp.routeGeneration, explicitBackup: true);
@@ -882,6 +1005,7 @@ class Workstation extends ChangeNotifier {
 
   @override
   void dispose() {
+    _endComparison();
     cancelTransfer();
     _programRead?.cancel();
     _storeExpiry?.cancel();
