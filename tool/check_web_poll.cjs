@@ -183,6 +183,9 @@ async function checkWebCompare(context, href) {
   page.setDefaultTimeout(12000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
+  page.on('console', message => {
+    if (message.type() === 'error') errors.push(message.text());
+  });
   await page.addInitScript(installMidiFixture, { hint: 0 });
   await page.goto(href);
   const button = name => page.getByRole('button', { name });
@@ -200,31 +203,39 @@ async function checkWebCompare(context, href) {
   await button(/Preset name.*CURRENT TONE/).waitFor();
 
   await compare.click({ delay: 3300 });
-  await page.getByRole('heading', { name: 'Compare memories' }).waitFor();
-  const first = button(/^1 · 1A /);
+  await page.getByRole('heading', { name: 'Compare Memories', exact: true }).waitFor();
+  const first = button(/\b1A\b.*#1\b/);
   await first.click();
-  const value = page.getByText('40% (101/255) to 50% (127/255)', { exact: false }).first();
-  await value.waitFor();
-  const bounds = await value.boundingBox();
-  assert.ok(bounds.height <= 80 && bounds.y + bounds.height <= 810, JSON.stringify(bounds));
-  // Check the painted values too. An oversized gray Flutter error widget
-  // previously obscured the entire area below the first field label.
-  const png = await value.screenshot();
-  const visible = await page.evaluate(async bytes => {
+  // Flutter groups the selectable rows under a single accessible name.
+  const details = page.getByRole('group', { name: /^Gain 40% \(101\/255\) 50% \(127\/255\)/ });
+  await details.waitFor();
+  const png = await details.screenshot();
+  const bounds = await details.boundingBox();
+  assert.ok(bounds.height <= 500 && bounds.y + bounds.height <= page.viewportSize().height,
+    JSON.stringify(bounds));
+
+  // A Flutter error tile previously obscured the values. Sample the first
+  // row below the header. Each column needs more ink than a meter alone.
+  const header = await first.boundingBox();
+  const visible = await page.evaluate(async ({ bytes, top }) => {
     const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
-    const { width, height } = image;
-    const ctx = new OffscreenCanvas(width, height).getContext('2d');
-    ctx.drawImage(image, 0, 0);
+    const { width } = image;
+    const ctx = new OffscreenCanvas(width, 32).getContext('2d');
+    ctx.drawImage(image, 0, -top);
     image.close();
-    const rgba = ctx.getImageData(0, 0, width, height).data;
-    let ink = 0;
-    for (let i = 0; i < rgba.length; i += 4) if (rgba[i] > 120) ink++;
-    return ink > 50 && ink < width * height / 2;
-  }, new Uint8Array(png));
-  assert.ok(visible, 'The comparison values are blank or obscured');
+    return [1, 2].every(column => {
+      const rgba = ctx.getImageData(column * width / 3, 0, width / 3, 32).data;
+      let ink = 0;
+      for (let i = 0; i < rgba.length; i += 4) if (rgba[i + 1] > 120) ink++;
+      return ink > 160 && ink < rgba.length / 8;
+    });
+  }, { bytes: new Uint8Array(png), top: header.height });
+  assert.ok(visible, 'One or both Gain values are blank or obscured');
   const state = await page.evaluate(() => window.fixture);
   assert.equal(state.slots, 1);
   assert.ok(state.banks > 0);
+  assert.deepEqual(state.writes, []);
+  assert.deepEqual(state.programs, []);
   assert.deepEqual(state.unexpected, []);
   assert.deepEqual(errors, []);
   console.log('Compare read slot 1 once and expanded the first bank difference.');

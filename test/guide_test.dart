@@ -137,6 +137,8 @@ void main() {
     expect(_body(tester), contains('cannot confirm the sounding preset'));
     expect(_body(tester), contains('Store is disabled'));
     await _search(tester, 'Compare with active');
+    expect(_body(tester), contains('Compare Memories'));
+    expect(_body(tester), contains('#128'));
     expect(_body(tester), contains('requires two raw banks'));
     await _search(tester, 'Export SysEx');
     final exportTopics = tester

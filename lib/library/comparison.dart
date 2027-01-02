@@ -2,8 +2,43 @@ import '../amp/parameters.dart';
 import '../protocol/sysex.dart';
 import 'codec.dart';
 
-typedef FieldChange = ({String field, String before, String after});
-typedef SlotChange = ({int slot, String title, List<FieldChange> fields});
+/// Only continuous level fields have a pair of native 0–255 meter values.
+/// Labels and credits are arbitrary text and must never drive a meter.
+typedef FieldChange = ({
+  String field,
+  String before,
+  String after,
+  ({int before, int after})? levels,
+});
+
+/// Search both sets of credits even when only a control changed. Keep the
+/// normalized text with the report so filtering never rebuilds the fields.
+class SlotChange {
+  SlotChange._(this.slot, this.title, this.fields, Iterable<String?> credits)
+    : _search = [
+        ...credits.whereType<String>(),
+        for (final field in fields)
+          '${field.field} ${field.before} ${field.after}',
+      ].join(' ').toLowerCase();
+
+  final int slot;
+  final String title;
+  final List<FieldChange> fields;
+  final String _search;
+
+  String get address => '${1 + slot ~/ 4}${"ABCD"[slot % 4]}';
+
+  /// A leading # limits numeric searches to the one-based preset number.
+  bool matches(String query) {
+    final term = query.trim().toLowerCase();
+    if (term.startsWith('#')) {
+      return int.tryParse(term.substring(1)) == slot + 1;
+    }
+    return term == '${slot + 1}' ||
+        term == address.toLowerCase() ||
+        _search.contains(term);
+  }
+}
 
 /// Show the exact step alongside the percent in both comparison views.
 String formatNativeLevel(int value) =>
@@ -13,9 +48,17 @@ String formatNativeLevel(int value) =>
 /// controls. Metadata is compared only when both sides are app libraries.
 /// Reserved bytes are comparable only when both exact frames are available.
 class BankComparison {
-  BankComparison._(this.before, this.after, this.changes);
+  BankComparison._(
+    this.before,
+    this.after,
+    this.includeCredits,
+    this.includeReserved,
+    this.changes,
+  );
   final String before;
   final String after;
+  final bool includeCredits;
+  final bool includeReserved;
   final List<SlotChange> changes;
 
   factory BankComparison.frames(
@@ -63,9 +106,19 @@ class BankComparison {
     final changes = <SlotChange>[];
     for (var i = 0; i < 128; i++) {
       final fields = <FieldChange>[];
-      void add(String key, String? left, String? right) {
-        if (left != right) {
-          fields.add((field: key, before: left ?? '—', after: right ?? '—'));
+      void add(
+        String label,
+        String? before,
+        String? after, {
+        ({int before, int after})? levels,
+      }) {
+        if (before != after) {
+          fields.add((
+            field: label,
+            before: before ?? '—',
+            after: after ?? '—',
+            levels: levels,
+          ));
         }
       }
 
@@ -88,7 +141,14 @@ class BankComparison {
             return formatNativeLevel(value);
           }
 
-          add(param.label, format(left), format(right));
+          add(
+            param.label,
+            format(left),
+            format(right),
+            levels: nativeLevelFields.contains(id)
+                ? (before: left, after: right)
+                : null,
+          );
         }
       }
       if (exact) {
@@ -107,13 +167,22 @@ class BankComparison {
         }
       }
       if (fields.isNotEmpty) {
-        changes.add((
-          slot: i,
-          title: y?.name ?? x?.name ?? '',
-          fields: List.unmodifiable(fields),
-        ));
+        changes.add(
+          SlotChange._(i, y?.name ?? x?.name ?? '', List.unmodifiable(fields), [
+            x?.name,
+            x?.author,
+            y?.name,
+            y?.author,
+          ]),
+        );
       }
     }
-    return BankComparison._(before, after, List.unmodifiable(changes));
+    return BankComparison._(
+      before,
+      after,
+      first != null && second != null,
+      exact,
+      List.unmodifiable(changes),
+    );
   }
 }

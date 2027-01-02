@@ -23,7 +23,7 @@ Native apps scale the panel uniformly. Below 740 points wide or 510 points high,
 
 **COMPARE 24B** and **STORED PRESET 94** identify a reference only. A reported or manually chosen reference cannot confirm the sounding preset or select a Store destination. Tone controls stay locked during comparison. Tap **Compare** again to return to your edits. The sound stays unchanged.
 
-**Hold Compare for three seconds** with AMP or Simulator connected to read all 128 stored presets and compare them with the saved APP library. Search by slot, bank and letter (such as `24B`), name or control. Expand a row to see and copy the before and after values.
+**Hold Compare for three seconds** with AMP or Simulator connected to read all 128 stored presets and compare them with the saved APP library. [Compare Memories](device-controls.md#compare-memories) shows the changed controls with exact values side by side.
 
 ## APP, Monitor and Live
 

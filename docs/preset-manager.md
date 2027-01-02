@@ -42,7 +42,7 @@ The app saves one memory at a time, with the current destination last. If a writ
 
 Use **Compare** on a destination row to see its differences from the same slot on the left. Tap another source row first to compare against that particular entry. Compare shows single-step differences for Delay Time and all 11 levels, even when rounded percentages match. Modulation type and rate appear separately. It excludes names, authors and other metadata.
 
-For a full-resolution comparison of saved libraries, return to **Library** and choose **Compare with active** from another memory’s menu. [The Deluxe 40 report](../lib/library/comparison.dart) compares all 128 slots at stored preset resolution, including preset names and authors. It checks reserved bits when both sides retain raw reports. Unsaved drafts and fractional archive differences within a single device step are excluded.
+For [Compare Memories](device-controls.md#compare-memories), return to **Library** and choose **Compare with active** from another memory’s menu. [The Deluxe 40 report](../lib/library/comparison.dart) compares all 128 slots at stored preset resolution, including preset names and authors. It checks reserved bits when both sides retain raw reports. Unsaved drafts and fractional archive differences within a single device step are excluded.
 
 ## Fixed bank semantics
 

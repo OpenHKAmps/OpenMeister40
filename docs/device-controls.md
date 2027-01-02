@@ -60,8 +60,10 @@ If all 128 slots matched but saving transfer history failed, keep the backup and
 
 MIDI emulation at 126 and 127 changed the reported level. Even 127 did not reliably restore the starting value. The amp reports Gain or Volume without an exact pedal position. A physical pedal and FSM-432 remain unverified.
 
-## Detailed comparisons without hardware
+## Compare Memories
 
-Select a memory in Library, then open the menu on another memory and choose **Compare with active**. The active memory is on the left of each arrow. Search by slot, name, author or controller label and expand a row for the values. The same view is available during bank review. It cannot authorize a transfer.
+In Library, choose **Compare with active** from another memory’s menu. The memory names stay above their columns as you scroll. The active library appears on the left and the other library on the right. When checking a bank, AMP appears on the left and the APP library or transfer target on the right. Comparing never switches libraries or authorizes a transfer.
 
-Continuous controls include the eight-bit code so two values that round to the same percent remain distinguishable. Delay displays milliseconds. Modulation type and rate appear separately. Comparisons use the projected amp values and available name and author fields. Archive precision beyond a hardware step, read-only flags and library-level metadata are outside this comparison. Reserved bytes are compared only between complete raw frames.
+Each slot shows how many fields changed. Expand it to see only those fields and their exact values. Search by preset name, author, control, value, bank and letter (`32D`) or exact slot (`#128`). A single match opens automatically. Select values to copy them.
+
+Use the info button to see what the comparison includes. Eight-bit codes distinguish values that round to the same percentage. Delay displays milliseconds. Modulation type and rate appear separately. Only library comparisons include names and authors. Archive precision beyond a hardware step, read-only flags and library-level metadata are outside this comparison. Reserved bytes are compared only between complete raw frames.

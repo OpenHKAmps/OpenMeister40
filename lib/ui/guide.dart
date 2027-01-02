@@ -162,7 +162,7 @@ final _topics = [
   const GuideTopic(
     'Compare two saved libraries',
     'OpenMeister · Library → Compare with active',
-    'Open the menu of a library other than the active one and choose Compare with active. The active library appears first. Search for a slot number, name or control. Expand a row to see the values side by side in the order shown.\n\n'
+    'Open the menu of a library other than the active one and choose Compare with active. Compare Memories shows the active library on the left and the selected library on the right. Search by slot (#128), bank position (32D), name, author, control or value. Expand a preset to see only the differences. A single match opens automatically.\n\n'
         'This comparison is read-only. It includes available names and authors. Comparing reserved bits requires two raw banks.',
   ),
   const GuideTopic(
