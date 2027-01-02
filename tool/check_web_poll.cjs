@@ -205,13 +205,18 @@ async function checkWebCompare(context, href) {
   await compare.click({ delay: 3300 });
   await page.getByRole('heading', { name: 'Compare Memories', exact: true }).waitFor();
   const first = button(/\b1A\b.*#1\b/);
+  const exact = page.getByRole('switch', { name: 'Show exact values' });
+  assert.equal(await exact.isChecked(), false);
   await first.click();
+  await page.getByRole('group', { name: /^Gain 40% 50%/ }).waitFor();
+  assert.doesNotMatch(await snapshot(), /\/255/);
+  await exact.click();
   // Flutter groups the selectable rows under a single accessible name.
   const details = page.getByRole('group', { name: /^Gain 40% \(101\/255\) 50% \(127\/255\)/ });
   await details.waitFor();
   const png = await details.screenshot();
   const bounds = await details.boundingBox();
-  assert.ok(bounds.height <= 500 && bounds.y + bounds.height <= page.viewportSize().height,
+  assert.ok(bounds.height <= 580 && bounds.y + bounds.height <= page.viewportSize().height,
     JSON.stringify(bounds));
 
   // A Flutter error tile previously obscured the values. Sample the first
@@ -231,6 +236,30 @@ async function checkWebCompare(context, href) {
     });
   }, { bytes: new Uint8Array(png), top: header.height });
   assert.ok(visible, 'One or both Gain values are blank or obscured');
+
+  // Changing display options must not issue another bank request.
+  const reads = await page.evaluate(() => window.fixture.banks);
+  await button('Expand all').click();
+  await page.getByRole('group', { name: /^Gain 0% / }).first().waitFor();
+  await button('Collapse all').click();
+  await details.waitFor({ state: 'hidden' });
+  await button('Expand all').waitFor();
+
+  async function filter(label, options, choice) {
+    await button(label).click();
+    const item = name => page.getByRole('menuitem', { name, exact: true });
+    for (const option of options) await item(option).waitFor();
+    await item(choice).click();
+    await item(choice).waitFor({ state: 'hidden' });
+  }
+  await filter('All changes', ['Increased', 'Decreased', 'Other'], 'Increased');
+  await filter('All controls', ['Amp', 'EQ', 'Effects', 'Power Soak', 'Details'], 'EQ');
+  await first.click();
+  await page.getByRole('group', { name: /^Bass 0% / }).first().waitFor();
+  assert.doesNotMatch(await snapshot(), /Gain 40%/);
+  await filter('Increased', ['All changes'], 'Decreased');
+  await first.waitFor({ state: 'hidden' });
+  assert.equal(await page.evaluate(() => window.fixture.banks), reads);
   const state = await page.evaluate(() => window.fixture);
   assert.equal(state.slots, 1);
   assert.ok(state.banks > 0);
@@ -238,7 +267,7 @@ async function checkWebCompare(context, href) {
   assert.deepEqual(state.programs, []);
   assert.deepEqual(state.unexpected, []);
   assert.deepEqual(errors, []);
-  console.log('Compare read slot 1 once and expanded the first bank difference.');
+  console.log('Compare verified slot 1, exact values, expansion and combined filters.');
 }
 
 // Fresh route with a speaker-jack report and an initial 1B panel hint.

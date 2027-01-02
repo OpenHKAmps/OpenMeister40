@@ -64,6 +64,12 @@ MIDI emulation at 126 and 127 changed the reported level. Even 127 did not relia
 
 In Library, choose **Compare with active** from another memory’s menu. The memory names stay above their columns as you scroll. The active library appears on the left and the other library on the right. When checking a bank, AMP appears on the left and the APP library or transfer target on the right. Comparing never switches libraries or authorizes a transfer.
 
-Each slot shows how many fields changed. Expand it to see only those fields and their exact values. Search by preset name, author, control, value, bank and letter (`32D`) or exact slot (`#128`). A single match opens automatically. Select values to copy them.
+The view is read-only. Each slot shows how many fields differ. Expand it to compare the right column with the left.
 
-Use the info button to see what the comparison includes. Eight-bit codes distinguish values that round to the same percentage. Delay displays milliseconds. Modulation type and rate appear separately. Only library comparisons include names and authors. Archive precision beyond a hardware step, read-only flags and library-level metadata are outside this comparison. Reserved bytes are compared only between complete raw frames.
+- A green up arrow means the value on the right is higher. A red down arrow means lower. Hover or press and hold for the difference. Levels are compared at native precision even when percentages match. **Show exact values** is off by default. Turn it on to see the stored steps.
+- Noise Gate, Boost and FX loop show **Off** in gray and **On** in blue. Channel changes and switches to or from **Silent** have no direction.
+- **All changes** filters by **Increased**, **Decreased** or **Other**. **All controls** groups fields under **Amp** (including Boost and Noise Gate), **EQ**, **Effects** (including FX loop), **Power Soak** and **Details** (names, authors and reserved bits). A field must match both filters.
+
+Search the remaining slots by preset name, author, control, value, bank and letter (`32D`) or exact slot (`#128`). A single match opens automatically. **Expand all** and **Collapse all** apply only to matching slots. Select values to copy them.
+
+Use the info button to see what the comparison includes. Delay displays milliseconds. Modulation type and rate appear separately. Only library comparisons include names and authors. Archive precision beyond a hardware step, read-only flags and library-level metadata are outside this comparison. Reserved bytes are compared only between complete raw frames.

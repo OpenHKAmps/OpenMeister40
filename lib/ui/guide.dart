@@ -163,7 +163,14 @@ final _topics = [
     'Compare two saved libraries',
     'OpenMeister · Library → Compare with active',
     'Open the menu of a library other than the active one and choose Compare with active. Compare Memories shows the active library on the left and the selected library on the right. Search by slot (#128), bank position (32D), name, author, control or value. Expand a preset to see only the differences. A single match opens automatically.\n\n'
-        'This comparison is read-only. It includes available names and authors. Comparing reserved bits requires two raw banks.',
+        'In a bank review, AMP is on the left and the target is on the right. The info button explains which fields are compared. Comparing reserved bits requires two raw banks.',
+  ),
+  const GuideTopic(
+    'Compare Memories filters and colors',
+    'OpenMeister · Library and AMP',
+    'Compare Memories is read-only. A green up arrow means the value on the right is higher. A red down arrow means lower. Hover or press and hold to see the difference. Levels use native precision even when percentages match. Turn on Show exact values to see the stored steps. This setting is off by default.\n\n'
+        'Noise Gate, Boost and FX loop show gray for Off and blue for On. Channel changes and switches to or from Silent have no direction.\n\n'
+        'Use All changes to filter by Increased, Decreased and Other. Open All controls to choose Amp (including Boost and Noise Gate), EQ, Effects (including FX loop), Power Soak or Details (names, authors and reserved bits). Fields must match both filters. Search the remaining slots. Expand all and Collapse all affect only matching slots.',
   ),
   const GuideTopic(
     'Compare a preset or bank',

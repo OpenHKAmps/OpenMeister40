@@ -140,6 +140,12 @@ void main() {
     expect(_body(tester), contains('Compare Memories'));
     expect(_body(tester), contains('#128'));
     expect(_body(tester), contains('requires two raw banks'));
+    await _search(tester, 'Show exact values');
+    final comparison = _body(tester);
+    expect(comparison, contains('read-only'));
+    expect(comparison, contains('native precision'));
+    expect(comparison, contains('Increased, Decreased and Other'));
+    expect(comparison, contains('Expand all and Collapse all'));
     await _search(tester, 'Export SysEx');
     final exportTopics = tester
         .widgetList<SelectableText>(find.byType(SelectableText))

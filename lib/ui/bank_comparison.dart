@@ -2,6 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../library/comparison.dart';
 
+part 'comparison_controls.dart';
+part 'comparison_value.dart';
+
 /// Read-only. No references to a session, route or mutable catalog.
 class ComparisonPage extends StatefulWidget {
   const ComparisonPage({super.key, required this.comparison});
@@ -15,6 +18,47 @@ class _ComparisonPageState extends State<ComparisonPage> {
   final _scroll = ScrollController();
   String _query = '';
   bool _details = false;
+  bool _exact = false;
+  ChangeDirection _direction = ChangeDirection.all;
+  ControlGroup _group = ControlGroup.all;
+
+  // The list creates tiles lazily. Track the slots here so that bulk actions
+  // also apply to rows that haven't been rendered or have scrolled away.
+  final _expanded = <int>{};
+  bool _closedSingle = false;
+  int _revision = 0;
+
+  bool get _filtering =>
+      _query.isNotEmpty ||
+      _direction != ChangeDirection.all ||
+      _group != ControlGroup.all;
+
+  void _applyFilter(VoidCallback change) {
+    if (_scroll.hasClients && _scroll.offset > 0) _scroll.jumpTo(0);
+    setState(() {
+      change();
+      _closedSingle = false;
+      _revision++;
+    });
+  }
+
+  void _setExpanded(int slot, bool open) {
+    if (open) {
+      _expanded.add(slot);
+    } else {
+      _expanded.remove(slot);
+    }
+  }
+
+  void _expandAll(List<SlotChange> rows, bool open) {
+    setState(() {
+      for (final row in rows) {
+        _setExpanded(row.slot, open);
+      }
+      _closedSingle = !open;
+      _revision++;
+    });
+  }
 
   @override
   void dispose() {
@@ -23,15 +67,15 @@ class _ComparisonPageState extends State<ComparisonPage> {
     super.dispose();
   }
 
-  void _filter(String value) {
-    if (_scroll.hasClients && _scroll.offset > 0) _scroll.jumpTo(0);
-    setState(() => _query = value.trim());
-  }
-
   @override
   Widget build(BuildContext context) {
     final report = widget.comparison;
-    final rows = report.changes.where((row) => row.matches(_query)).toList();
+    final rows = [
+      for (final change in report.changes)
+        if (change.filtered(_direction, _group) case final row?
+            when row.matches(_query))
+          row,
+    ];
     final count = report.changes.length;
     final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
     return Scaffold(
@@ -59,22 +103,36 @@ class _ComparisonPageState extends State<ComparisonPage> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     _Toolbar(
-                      summary: _query.isEmpty
+                      summary: !_filtering
                           ? '$count of 128 slots ${count == 1 ? "differs" : "differ"}'
                           : 'Showing ${rows.length} of $count ${count == 1 ? "slot" : "slots"}',
                       search: _search,
-                      onFilter: _filter,
+                      onFilter: (value) =>
+                          _applyFilter(() => _query = value.trim()),
                       details: _details,
                       onDetails: () => setState(() => _details = !_details),
                       narrow: narrow,
                       canSearch: count > 0,
                     ),
+                    if (count > 0)
+                      _ComparisonControls(
+                        direction: _direction,
+                        group: _group,
+                        exact: _exact,
+                        onDirection: (value) =>
+                            _applyFilter(() => _direction = value),
+                        onGroup: (value) => _applyFilter(() => _group = value),
+                        onExact: (value) => setState(() => _exact = value),
+                        onExpand: rows.isEmpty
+                            ? null
+                            : (open) => _expandAll(rows, open),
+                      ),
                     if (_details)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 14),
                         child: Text(
                           [
-                            'Only differences are shown. Comparing leaves both memories unchanged.',
+                            'Only differences are shown. Arrows compare the right value with the left. Hover or hold to see the amount. Both memories stay unchanged.',
                             if (report.includeCredits)
                               'Names and authors are included.'
                             else
@@ -100,7 +158,7 @@ class _ComparisonPageState extends State<ComparisonPage> {
                 // Keep the search and column labels in view. With a keyboard or
                 // unusually large type, let the header scroll to leave space.
                 final pin =
-                    constraints.maxHeight >= (narrow ? 550 : 380) * scale;
+                    constraints.maxHeight >= (narrow ? 640 : 460) * scale;
                 final list = CustomScrollView(
                   controller: _scroll,
                   keyboardDismissBehavior:
@@ -126,10 +184,17 @@ class _ComparisonPageState extends State<ComparisonPage> {
                       itemBuilder: (context, index) {
                         final row = rows[index];
                         return _Slot(
-                          key: PageStorageKey((row.slot, rows.length == 1)),
+                          key: ValueKey((_revision, row.slot)),
                           row: row,
                           narrow: narrow,
-                          expanded: rows.length == 1,
+                          exact: _exact,
+                          expanded:
+                              _expanded.contains(row.slot) ||
+                              (rows.length == 1 && !_closedSingle),
+                          onChanged: (open) {
+                            _setExpanded(row.slot, open);
+                            if (rows.length == 1) _closedSingle = !open;
+                          },
                         );
                       },
                     ),
@@ -239,7 +304,10 @@ class _Toolbar extends StatelessWidget {
       onChanged: onFilter,
     );
     return Padding(
-      padding: EdgeInsets.only(top: narrow ? 4 : 16, bottom: 14),
+      padding: EdgeInsets.only(
+        top: narrow ? 4 : 12,
+        bottom: canSearch ? 2 : 10,
+      ),
       child: narrow
           ? Column(children: [count, if (canSearch) field])
           : Row(
@@ -358,10 +426,14 @@ class _Slot extends StatelessWidget {
     required this.row,
     required this.narrow,
     required this.expanded,
+    required this.exact,
+    required this.onChanged,
   });
   final SlotChange row;
   final bool narrow;
   final bool expanded;
+  final bool exact;
+  final ValueChanged<bool> onChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -389,6 +461,7 @@ class _Slot extends StatelessWidget {
     const divider = Border(bottom: BorderSide(color: _line));
     return ExpansionTile(
       initiallyExpanded: expanded,
+      onExpansionChanged: onChanged,
       backgroundColor: const Color(0xff172335),
       collapsedBackgroundColor: _panel,
       collapsedIconColor: _secondary,
@@ -443,91 +516,21 @@ class _Slot extends StatelessWidget {
                     label: Padding(
                       padding: const EdgeInsets.only(right: 8),
                       child: Text(
-                        field.field,
+                        field.label,
                         style: const TextStyle(
                           color: Color(0xffc3cfdf),
                           fontSize: 14,
                         ),
                       ),
                     ),
-                    left: _Value(
-                      field.before,
-                      color: _white,
-                      level: field.levels?.before,
-                    ),
-                    right: _Value(
-                      field.after,
-                      color: _blue,
-                      level: field.levels?.after,
-                    ),
+                    left: _Value(field, right: false, exact: exact),
+                    right: _Value(field, right: true, exact: exact),
                   ),
                 ),
             ],
           ),
         ),
       ],
-    );
-  }
-}
-
-/// Keep the exact native count selectable beside the rounded display value.
-/// The small meter uses the exact count and never acts as a control.
-class _Value extends StatelessWidget {
-  const _Value(this.text, {required this.color, required this.level});
-  final String text;
-  final Color color;
-  final int? level;
-
-  @override
-  Widget build(BuildContext context) {
-    final style = TextStyle(
-      color: color,
-      fontSize: 15,
-      fontWeight: FontWeight.w500,
-      fontFeatures: const [FontFeature.tabularFigures()],
-    );
-    final raw = level;
-    if (raw == null) return Text(text, style: style);
-    final suffix = ' ($raw/255)';
-    if (!text.endsWith(suffix)) return Text(text, style: style);
-    final value = Text.rich(
-      TextSpan(
-        text: text.substring(0, text.length - suffix.length),
-        children: [
-          TextSpan(
-            text: suffix,
-            style: const TextStyle(
-              fontSize: 12,
-              color: _secondary,
-              fontWeight: FontWeight.w400,
-            ),
-          ),
-        ],
-      ),
-      style: style,
-    );
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final nameWidth = MediaQuery.textScalerOf(context).scale(132);
-        if (constraints.maxWidth < nameWidth + 84) return value;
-        return Row(
-          children: [
-            SizedBox(width: nameWidth, child: value),
-            SizedBox(
-              width: 76,
-              child: ExcludeSemantics(
-                child: LinearProgressIndicator(
-                  minHeight: 4,
-                  borderRadius: BorderRadius.circular(3),
-                  value: raw / 255,
-                  color: color,
-                  backgroundColor: const Color(0xff2a3748),
-                ),
-              ),
-            ),
-          ],
-        );
-      },
     );
   }
 }

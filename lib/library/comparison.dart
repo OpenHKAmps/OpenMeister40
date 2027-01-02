@@ -2,21 +2,14 @@ import '../amp/parameters.dart';
 import '../protocol/sysex.dart';
 import 'codec.dart';
 
-/// Only continuous level fields have a pair of native 0–255 meter values.
-/// Labels and credits are arbitrary text and must never drive a meter.
-typedef FieldChange = ({
-  String field,
-  String before,
-  String after,
-  ({int before, int after})? levels,
-});
+part 'comparison_fields.dart';
 
 /// Search both sets of credits even when only a control changed. Keep the
 /// normalized text with the report so filtering never rebuilds the fields.
 class SlotChange {
-  SlotChange._(this.slot, this.title, this.fields, Iterable<String?> credits)
+  SlotChange._(this.slot, this.title, this.fields, this._credits)
     : _search = [
-        ...credits.whereType<String>(),
+        _credits,
         for (final field in fields)
           '${field.field} ${field.before} ${field.after}',
       ].join(' ').toLowerCase();
@@ -24,7 +17,27 @@ class SlotChange {
   final int slot;
   final String title;
   final List<FieldChange> fields;
+  final String _credits;
   final String _search;
+
+  /// Intersect filters on the same field. Search remains scoped to visible
+  /// differences and the slot's original names and authors.
+  SlotChange? filtered(ChangeDirection direction, ControlGroup group) {
+    if (direction == ChangeDirection.all && group == ControlGroup.all) {
+      return this;
+    }
+    final visible = fields
+        .where(
+          (field) =>
+              (direction == ChangeDirection.all ||
+                  field.direction == direction) &&
+              (group == ControlGroup.all || field.group == group),
+        )
+        .toList();
+    if (visible.isEmpty) return null;
+    if (visible.length == fields.length) return this;
+    return SlotChange._(slot, title, List.unmodifiable(visible), _credits);
+  }
 
   String get address => '${1 + slot ~/ 4}${"ABCD"[slot % 4]}';
 
@@ -106,19 +119,9 @@ class BankComparison {
     final changes = <SlotChange>[];
     for (var i = 0; i < 128; i++) {
       final fields = <FieldChange>[];
-      void add(
-        String label,
-        String? before,
-        String? after, {
-        ({int before, int after})? levels,
-      }) {
+      void add(String label, String? before, String? after) {
         if (before != after) {
-          fields.add((
-            field: label,
-            before: before ?? '—',
-            after: after ?? '—',
-            levels: levels,
-          ));
+          fields.add(FieldChange._(label, before ?? '—', after ?? '—'));
         }
       }
 
@@ -126,29 +129,10 @@ class BankComparison {
       final y = second?.presets[i];
       add('Name', x?.name, y?.name);
       add('Author', x?.author, y?.author);
-      for (final id in a[i].values.keys) {
-        final left = a[i].values[id]!;
-        final right = b[i].values[id]!;
-        if (id == 12) {
-          final choices = byCc[id]!.choices;
-          add('Modulation type', choices[left >> 6], choices[right >> 6]);
-          add('Modulation rate', '${left & 63}/63', '${right & 63}/63');
-        } else if (left != right) {
-          final param = byCc[id]!;
-          String format(int value) {
-            if (param.choices.isNotEmpty) return param.display(value);
-            if (id == 4) return '${delayMsForCode(value).round()} ms';
-            return formatNativeLevel(value);
-          }
-
-          add(
-            param.label,
-            format(left),
-            format(right),
-            levels: nativeLevelFields.contains(id)
-                ? (before: left, after: right)
-                : null,
-          );
+      for (final entry in a[i].values.entries) {
+        final rightValue = b[i].values[entry.key]!;
+        if (entry.value != rightValue) {
+          fields.addAll(_controlChanges(entry.key, entry.value, rightValue));
         }
       }
       if (exact) {
@@ -168,12 +152,17 @@ class BankComparison {
       }
       if (fields.isNotEmpty) {
         changes.add(
-          SlotChange._(i, y?.name ?? x?.name ?? '', List.unmodifiable(fields), [
-            x?.name,
-            x?.author,
-            y?.name,
-            y?.author,
-          ]),
+          SlotChange._(
+            i,
+            y?.name ?? x?.name ?? '',
+            List.unmodifiable(fields),
+            [
+              x?.name,
+              x?.author,
+              y?.name,
+              y?.author,
+            ].whereType<String>().join(' '),
+          ),
         );
       }
     }
