@@ -8,11 +8,11 @@ Use desktop Chrome for MIDI. [Browser messages](docs/midi.md#browser-messages) e
 
 ## Install
 
-Desktop beta [1.0.0-beta.4](https://github.com/OpenHKAmps/OpenMeister40/releases/tag/v1.0.0-beta.4) runs without Flutter. Choose [macOS](#macos) or [Linux](#linux).
+Desktop beta [1.0.0-beta.5](https://github.com/OpenHKAmps/OpenMeister40/releases/tag/v1.0.0-beta.5) runs without Flutter. Choose [macOS](#macos) or [Linux](#linux).
 
 ### macOS
 
-[Download the universal ZIP](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.4/OpenMeister40-1.0.0-beta.4-macOS-universal.zip) for macOS 12 or later (Apple silicon or Intel). Unzip it and drag **OpenMeister.app** to Applications. Alternatively, install from our [Homebrew tap](https://github.com/OpenHKAmps/homebrew-tap).
+[Download the universal ZIP](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.5/OpenMeister40-1.0.0-beta.5-macOS-universal.zip) for macOS 12 or later (Apple silicon or Intel). Unzip it and drag **OpenMeister.app** to Applications. Alternatively, install from our [Homebrew tap](https://github.com/OpenHKAmps/homebrew-tap).
 
 ```sh
 brew install --cask openhkamps/tap/openmeister40
@@ -36,20 +36,20 @@ The [installer](web/install.sh) selects the x86-64 or ARM64 AppImage, verifies t
 
 | System | Download |
 | --- | --- |
-| Linux, Intel or AMD 64-bit | [Debian / Ubuntu](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.4/OpenMeister40-1.0.0-beta.4-Linux-amd64.deb) · [AppImage](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.4/OpenMeister40-1.0.0-beta.4-Linux-x86_64.AppImage) |
-| Linux, ARM64 | [Debian / Ubuntu](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.4/OpenMeister40-1.0.0-beta.4-Linux-arm64.deb) · [AppImage](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.4/OpenMeister40-1.0.0-beta.4-Linux-arm64.AppImage) |
+| Linux, Intel or AMD 64-bit | [Debian / Ubuntu](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.5/OpenMeister40-1.0.0-beta.5-Linux-amd64.deb) · [AppImage](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.5/OpenMeister40-1.0.0-beta.5-Linux-x86_64.AppImage) |
+| Linux, ARM64 | [Debian / Ubuntu](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.5/OpenMeister40-1.0.0-beta.5-Linux-arm64.deb) · [AppImage](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.5/OpenMeister40-1.0.0-beta.5-Linux-arm64.AppImage) |
 
-[Verify the download](docs/desktop.md#download-checks-and-updates) against [SHA256SUMS](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.4/SHA256SUMS). Run `uname -m` to check your processor. Choose Intel or AMD for `x86_64` and ARM64 for `aarch64`. From the download folder on **Ubuntu 24.04 or Debian 13**, install the matching package.
+[Verify the download](docs/desktop.md#download-checks-and-updates) against [SHA256SUMS](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.5/SHA256SUMS). Run `uname -m` to check your processor. Choose Intel or AMD for `x86_64` and ARM64 for `aarch64`. From the download folder on **Ubuntu 24.04 or Debian 13**, install the matching package.
 
 ```sh
-sudo apt install "./OpenMeister40-1.0.0-beta.4-Linux-$(dpkg --print-architecture).deb"
+sudo apt install "./OpenMeister40-1.0.0-beta.5-Linux-$(dpkg --print-architecture).deb"
 ```
 
 For the **AppImage**, make the file executable and open it. Replace `x86_64` with `arm64` on ARM.
 
 ```sh
-chmod +x OpenMeister40-1.0.0-beta.4-Linux-x86_64.AppImage
-./OpenMeister40-1.0.0-beta.4-Linux-x86_64.AppImage
+chmod +x OpenMeister40-1.0.0-beta.5-Linux-x86_64.AppImage
+./OpenMeister40-1.0.0-beta.5-Linux-x86_64.AppImage
 ```
 
 See [Linux requirements and troubleshooting](docs/linux.md#desktop-downloads) for graphics, MIDI and FUSE. [Verify a download or update the app](docs/desktop.md#download-checks-and-updates). Windows, iOS/iPadOS and Android downloads are planned. This beta has no installer for those platforms.

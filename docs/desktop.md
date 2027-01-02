@@ -6,9 +6,9 @@ OpenMeister40 builds the OpenMeister editor for the Deluxe 40. The current appli
 
 On Linux, the [one-line installer](linux.md#desktop-downloads) verifies its downloads. Quit the editor and rerun the same command to update, or follow the [removal instructions](linux.md#update-or-remove).
 
-For [manual downloads](../README.md#install), get [SHA256SUMS](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.4/SHA256SUMS) from the same [release](https://github.com/OpenHKAmps/OpenMeister40/releases/tag/v1.0.0-beta.4) as your file. Open a terminal in the download folder.
+For [manual downloads](../README.md#install), get [SHA256SUMS](https://github.com/OpenHKAmps/OpenMeister40/releases/download/v1.0.0-beta.5/SHA256SUMS) from the same [release](https://github.com/OpenHKAmps/OpenMeister40/releases/tag/v1.0.0-beta.5) as your file. Open a terminal in the download folder.
 
-- **macOS** — Run `shasum -a 256 OpenMeister40-1.0.0-beta.4-macOS-universal.zip` and compare all 64 characters with the line for the ZIP. Homebrew also checks its pinned SHA-256.
+- **macOS** — Run `shasum -a 256 OpenMeister40-1.0.0-beta.5-macOS-universal.zip` and compare all 64 characters with the line for the ZIP. Homebrew also checks its pinned SHA-256.
 - **Linux** — Run `sha256sum --ignore-missing --check SHA256SUMS`. Check that the exact file you plan to use appears with `OK`.
 
 A mismatch means you should discard the download. The checksum checks the file against the release manifest. It does not identify the publisher or establish that Apple has approved the app.
