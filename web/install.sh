@@ -7,9 +7,9 @@ install_editor() (
     umask 077
     app=OpenMeister40
     command_name=openmeister40
-    version=1.0.0-beta.4
-    x86_sha=d7a1ac41718a0ea6d33150467e04282977eb68b4f0c382e456f8830c3b8441a1
-    arm_sha=91e0c1ac76a7b50f5f1e19ee0d67c3e5db3ab0df2b5304fbff711e660140d567
+    version=1.0.0-beta.5
+    x86_sha=302a83c60d13872dba2bf49a24fd14240d7175bed8c757d54d8f39b399bd6122
+    arm_sha=0fdf750901d796b02a3a0d00a9fbee242166598b828b808341d7cc17e0bfe354
     icon_sha=dda06f510696d8fde7757d5ea66ca3d1bb765302f959dc3a65aa3846b89b1643
     app_id=org.openhkamp.openmeister40
 
