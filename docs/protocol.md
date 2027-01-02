@@ -240,7 +240,7 @@ editor establishes the behavior of every firmware. The published firmware
 1.16 observations document a different STORE-plus-Program-Change workflow
 and do not confirm this SysEx write sequence.
 
-A separate [full bank restore](verification.md#full-bank-restore) verified all 128 changed destinations and two identical final bank reads. The [wired Store tests](../test/wired_store_policy_test.dart) use an injected driver for multi-slot and fault coverage. Physical permits require two matching bank reads on the route, a fresh bank preflight, the addressed baseline and unchanged Power Soak and opaque bits at every changed destination. The transport requires a checked 13-byte ACK and addressed verification. The generic decoder also understands the bare 12-byte variant for offline work.
+A separate [full bank restore](verification.md#full-bank-restore) verified all 128 changed destinations with unchanged stored power levels and two identical final bank reads. The [wired Store tests](../test/wired_store_policy_test.dart) use an injected driver for multi-slot and fault coverage. Physical permits require two matching bank reads on the route, a fresh bank preflight, the addressed baseline and unchanged opaque bits at every changed destination. The addressed preset contains the reviewed source Power Soak level. It needs no CC30 or global settings write. The transport requires a checked 13-byte ACK and addressed verification. The generic decoder also understands the bare 12-byte variant for offline work.
 
 The entry point freezes two complete validated bank reports, compares all
 32 bytes per slot and creates one ascending list of changed destinations.

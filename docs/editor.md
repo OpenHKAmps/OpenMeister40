@@ -73,7 +73,7 @@ For physical Store, check the destination after two matching bank reads and choo
 
 **Direct actions** include AMP faceplate recall, Live edits, Revert, mute, Global EQ, Global Power Soak and selecting a Power Soak level. Holding Store in a writable APP slot also saves immediately. Deleting a preset row in Manage presets supports Undo. Deleting a whole library asks first.
 
-The [transfer checks](device-controls.md#store-or-restore) can show backup progress or block a write because of a Power Soak or reserved data mismatch. These messages never offer an override. No confirmation requires typing.
+If a stored level will change, the [AMP confirmation](device-controls.md#store-or-restore) lists each affected slot under **Power Soak changes**. For example, **#2 · 1B** shows **5 W → Speaker Off**. A reserved data mismatch blocks the whole transfer. No confirmation requires typing.
 
 ## Implementation
 

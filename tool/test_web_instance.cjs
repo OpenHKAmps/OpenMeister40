@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('playwright');
-const { checkWebRecall, checkWebPoll, checkWebCompare } = require('./check_web_poll.cjs');
+const { checkWebStore, checkWebRecall, checkWebPoll, checkWebCompare } = require('./check_web_poll.cjs');
 
 const read = file => fs.readFileSync(path.join(__dirname, '../web', file), 'utf8');
 const app = JSON.parse(read('manifest.json'));
@@ -190,6 +190,13 @@ async function checkBuiltEditor(browser) {
     await checkWebCompare(comparison, base.href);
   } finally {
     await comparison.close();
+  }
+  const store = await makeContext();
+  try {
+    await prepare(store);
+    await checkWebStore(store, base.href);
+  } finally {
+    await store.close();
   }
   const recall = await makeContext();
   try {

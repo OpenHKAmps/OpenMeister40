@@ -4,6 +4,7 @@
 
 These changes apply to the desktop and web editors built from source.
 
+- [Store and Restore](docs/device-controls.md#store-or-restore) now save the source Power Soak level even when it differs from the AMP slot. The wired confirmation lists each affected slot and its old and new levels.
 - [Compare a single AMP preset](docs/editor.md#compare-presets) without losing edits, even when the current slot is unknown. Hold Compare to check all 128 slots.
 - Review [GM36 imports](docs/libraries.md#grandmeister-36-import) with the original and converted Power Soak levels side by side.
 - Fixed gray panels hiding expanded comparison values. Search by bank and letter, then select and copy the values.

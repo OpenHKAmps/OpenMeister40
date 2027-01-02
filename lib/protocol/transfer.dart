@@ -69,9 +69,19 @@ final class TransferPlan {
 
   List<List<int>> get writes => messages;
 
-  late final bool changesPower = slots.any(
-    (i) => _original[i].values[30] != _desired[i].values[30],
-  );
+  /// Exact stored Power Soak positions for the review and the MIDI permit.
+  /// The key is a zero-based slot. These values are unrelated to live CC30.
+  late final Map<int, ({int before, int after})> powerChanges =
+      Map.unmodifiable({
+        for (final slot in slots)
+          if (_original[slot].values[30] != _desired[slot].values[30])
+            slot: (
+              before: _original[slot].values[30]!,
+              after: _desired[slot].values[30]!,
+            ),
+      });
+
+  bool get changesPower => powerChanges.isNotEmpty;
 
   /// Re-encoding every known field on the destination must produce the
   /// proposed bytes. Differences left over belong to unknown hardware fields.

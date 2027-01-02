@@ -1,13 +1,11 @@
 part of 'remote.dart';
 
-String _slots(List<int> indexes) =>
-    indexes.isEmpty ? 'None' : indexes.map((i) => i + 1).join(', ');
-
 extension _DeviceDialogs on _RemoteState {
   /// Review the affected slots before Store or Restore.
   Future<bool> _confirmTransfer({
     required String title,
-    required String detail,
+    required String label,
+    required TransferPlan plan,
     required String action,
     required BankComparison comparison,
   }) async {
@@ -20,18 +18,11 @@ extension _DeviceDialogs on _RemoteState {
           builder: (dialog) => AlertDialog(
             title: Text(title),
             scrollable: true,
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(detail),
-                TextButton(
-                  onPressed: () => _showComparison(comparison),
-                  child: const Text('Review individual changes'),
-                ),
-                const SizedBox(height: 12),
-                Text(route, style: Theme.of(dialog).textTheme.bodySmall),
-              ],
+            content: TransferReview(
+              label: label,
+              route: route,
+              plan: plan,
+              onCompare: () => _showComparison(comparison),
             ),
             actions: [
               TextButton(
@@ -525,7 +516,7 @@ extension _DeviceDialogs on _RemoteState {
     if (!mounted) return;
     await _report(
       'Recovery comparison',
-      'Applied • ${_slots(report.applied)}\nUnchanged • ${_slots(report.unchanged)}\nConflicts • ${_slots(report.conflicts)}\n\nReview the backup in Library before starting a new transfer. Nothing is retried automatically.',
+      'Applied • ${formatAmpSlots(report.applied)}\nUnchanged • ${formatAmpSlots(report.unchanged)}\nConflicts • ${formatAmpSlots(report.conflicts)}\n\nReview the backup in Library before starting a new transfer. Nothing is retried automatically.',
     );
   }
 
@@ -553,28 +544,15 @@ extension _DeviceDialogs on _RemoteState {
 
   /// A mixed bank must not turn into an implicit partial transfer. Leave
   /// every slot intact and let the user inspect the exact proposed changes.
-  Future<void> _blockedTransfer(
-    BankComparison comparison,
-    TransferPlan plan,
-  ) async {
-    final affected = [
-      for (final row in comparison.changes)
-        if (row.fields.any((f) => f.field == byCc[30]!.label)) row.slot,
-    ];
+  Future<void> _blockedTransfer(BankComparison comparison) async {
     await showDialog<void>(
       context: context,
       builder: (dialog) => AlertDialog(
         scrollable: true,
-        title: Text(
-          plan.changesPower ? 'Power Soak mismatch' : 'Reserved data mismatch',
-        ),
-        content: Text(
-          [
-            'Nothing was written to AMP. A protected backup is in Library.',
-            if (plan.changesPower)
-              'Power Soak must match the AMP destination. Check slot${affected.length == 1 ? "" : "s"} ${_slots(affected)}. Edit and store matching values in APP before trying again.',
-            if (plan.changesOpaque) 'Reserved data differs. Use a backup with matching reserved data or store individual APP presets.',
-          ].join('\n\n'),
+        title: const Text('Reserved data mismatch'),
+        content: const Text(
+          'Nothing was written to AMP. A protected backup is in Library.\n\n'
+          'Reserved data differs. Use a backup with matching reserved data or store individual APP presets.',
         ),
         actions: [
           TextButton(
@@ -622,8 +600,6 @@ extension _DeviceDialogs on _RemoteState {
     final plan = review.plan;
     try {
       if (!mounted) return;
-      final detail =
-          '${review.label}\n${plan.slots.length} of 128 slots differ\n${_slots(plan.slots)}';
       final comparison = BankComparison.frames(
         plan.before,
         plan.target,
@@ -633,9 +609,8 @@ extension _DeviceDialogs on _RemoteState {
         await _showComparison(comparison);
         return;
       }
-      if ((plan.changesPower || plan.changesOpaque) &&
-          !studio.midi.allowsPowerTransfer) {
-        await _blockedTransfer(comparison, plan);
+      if (plan.changesOpaque && !studio.midi.allowsReservedTransfer) {
+        await _blockedTransfer(comparison);
         return;
       }
       final slots = plan.slots.length == 1 ? 'slot' : 'slots';
@@ -646,10 +621,8 @@ extension _DeviceDialogs on _RemoteState {
         title: destination == null
             ? 'Restore ${plan.slots.length} AMP $slots?'
             : 'Overwrite AMP slot ${destination + 1}?',
-        detail:
-            '$detail\n\nA verified backup is in Library. '
-            '${plan.slots.length == 1 ? "This preset will be replaced." : "The listed presets will be replaced."} '
-            '${plan.changesPower ? "Stored Power Soak settings differ." : "Power Soak settings stay unchanged."}',
+        label: review.label,
+        plan: plan,
         action: destination == null ? 'Restore' : 'Store',
         comparison: comparison,
       );

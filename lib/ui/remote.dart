@@ -28,6 +28,7 @@ import 'memories.dart';
 import 'midi_access.dart';
 import 'settings_popover.dart';
 import 'setting_help.dart';
+import 'transfer_review.dart';
 import 'wordmark.dart';
 
 part 'device_dialogs.dart';

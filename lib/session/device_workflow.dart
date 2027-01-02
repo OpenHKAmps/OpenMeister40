@@ -209,10 +209,9 @@ extension DeviceWorkflow on Workstation {
       plan,
       compareOnly ||
               plan.slots.isEmpty ||
-              (!midi.allowsPowerTransfer &&
-                  (plan.changesPower || plan.changesOpaque))
+              (plan.changesOpaque && !midi.allowsReservedTransfer)
           ? null
-          : midi.prepareWrite(plan.messages),
+          : midi.prepareTransfer(plan),
       source?.name ?? memory.library.name,
       generation,
       revision,

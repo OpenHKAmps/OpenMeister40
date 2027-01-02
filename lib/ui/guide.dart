@@ -132,7 +132,7 @@ final _topics = [
     'OpenMeister · Saving',
     'In a writable APP library, hold Store for three seconds to save the current slot. In AMP, holding Store requires a known slot. For an unknown slot or a different destination, tap Store once. This captures the source tone and turns off Live edits. Select APP or AMP. While Store is on, BANK and PRESET browse destinations. Choose A–D or a list entry to continue. Tap Store again or edit a knob to cancel the copy.\n\n'
         'Store saves each bypassed effect at zero. Turn on Modulation, Delay or Reverb before saving to keep its level.\n\n'
-        'MIDI Learn is the amp’s Store mode. Simulator saves directly. On a wired amp, two matching bank reads create a protected backup. Check the destination, then tap Store to overwrite that slot.',
+        'MIDI Learn is the amp’s Store mode. Simulator saves directly. On a wired amp, two matching bank reads create a protected backup. Review the destination and any change to its stored Power Soak level, then tap Store to overwrite that slot.',
   ),
   const GuideTopic(
     'Artist libraries and factory presets',
@@ -188,7 +188,7 @@ final _topics = [
     'Transfer or restore a bank',
     'OpenMeister · Wired MIDI beta',
     'Select an APP library or protected backup. Hold Compare to check differences. In Simulator, Transfer replaces the bank immediately. On a wired amp, Transfer APP memory to AMP saves a backup from two matching reads. Check the destination and changed slots before tapping Restore. OpenMeister writes only changed slots and verifies all 128. Read current tone afterward.\n\n'
-        'Power Soak mismatch or reserved data mismatch blocks the entire transfer. Choose Compare changes. Match each APP preset to the destination Power Soak before storing locally. For reserved data, use a compatible backup or Store individual presets.',
+        'The review shows each Power Soak change by slot, with the saved level first and the proposed level second. Store and Restore save these levels with the presets. Global Power Soak overrides them on recall.\n\nA reserved data mismatch blocks the entire transfer. Choose Compare changes. Use a compatible backup or Store individual presets to preserve the destination’s reserved bits.',
   ),
   const GuideTopic(
     'Recover an interrupted transfer',

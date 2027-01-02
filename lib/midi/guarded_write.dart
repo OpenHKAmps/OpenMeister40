@@ -24,9 +24,13 @@ bool _confirmedSetup(MidiTransport route, List<int> message) {
   };
 }
 
-/// A stored record must preserve the destination's Power Soak and every
-/// opaque bit. The permit also checks a new addressed read before handoff.
-bool _confirmedSlot(MidiTransport route, List<int> message) {
+/// Check both the approved power transition and the preserved opaque bits
+/// against the paired bank. A fresh addressed read is still required.
+bool _confirmedSlot(
+  MidiTransport route,
+  List<int> message,
+  TransferPlan? transfer,
+) {
   final before = route._bankEvidence.paired;
   if (before == null) return false;
   final frame = GmSysex.decode(message);
@@ -35,7 +39,10 @@ bool _confirmedSlot(MidiTransport route, List<int> message) {
   }
   final original = before.bank[frame.slot];
   final target = frame.preset;
-  return original.values[30] == target.values[30] &&
+  final change = transfer?.powerChanges[frame.slot];
+  final power = original.values[30]!;
+  if (change != null && change.before != power) return false;
+  return target.values[30] == (change?.after ?? power) &&
       !listEquals(original.bytes, target.bytes) &&
       listEquals(
         GmPreset.fromValues(target.values, base: original).bytes,
@@ -318,12 +325,18 @@ final class _VerifiedChange {
 /// The confirmation UI must describe these exact [messages], never a future
 /// re-encoding of a mutable preset or a subsequently selected slot.
 final class MidiWritePlan {
-  MidiWritePlan._(this._route, this.messages, this._baseline, this._bank)
-    : routeRevision = _route.routeRevision;
+  MidiWritePlan._(
+    this._route,
+    this.messages,
+    this._baseline,
+    this._bank,
+    this._transfer,
+  ) : routeRevision = _route.routeRevision;
 
   final MidiTransport _route;
   final int routeRevision;
   final List<List<int>> messages;
+  final TransferPlan? _transfer;
   final GmConfig? _baseline;
   final GmFrame? _bank;
   bool get _requiresPreflight =>
@@ -427,7 +440,11 @@ final class MidiWritePermit {
 /// Materialize a single recall, pedal position, mute, Power Soak or configuration change, or
 /// one strictly ascending subset of the 128 stored presets. No raw edit-buffer
 /// uploads, amp reports, reads, arbitrary controllers or mixed plans.
-MidiWritePlan _prepare(MidiTransport route, Iterable<List<int>> source) {
+MidiWritePlan _prepare(
+  MidiTransport route,
+  Iterable<List<int>> source, {
+  TransferPlan? transfer,
+}) {
   final revision = route.routeRevision;
   if (!route.connected ||
       route.storeArmed ||
@@ -446,7 +463,16 @@ MidiWritePlan _prepare(MidiTransport route, Iterable<List<int>> source) {
     messages.add(List<int>.unmodifiable(raw));
   }
   if (messages.isEmpty) throw const FormatException('Empty MIDI write plan');
-  if (!messages.every(route._allowsConfirmed)) {
+  if (transfer != null && !route._rehearsal) {
+    final bank = route._bankEvidence.paired;
+    if (bank == null ||
+        !listEquals(transfer.before, GmSysex.reportBank(bank.bank))) {
+      throw StateError('The reviewed bank must match two fresh AMP reads.');
+    }
+  }
+  if (!messages.every(
+    (message) => route._allowsConfirmed(message, transfer: transfer),
+  )) {
     throw StateError('This command is unavailable on this route.');
   }
 
@@ -494,5 +520,6 @@ MidiWritePlan _prepare(MidiTransport route, Iterable<List<int>> source) {
     List.unmodifiable(messages),
     baseline,
     lastSlot >= 0 && !route._rehearsal ? route._bankEvidence.paired : null,
+    transfer,
   );
 }

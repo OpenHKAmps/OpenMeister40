@@ -178,7 +178,7 @@ void main() {
         ('firmware 1.16', 'All 128 presets were changed and restored'),
         ('audition APP slot', 'refreshes settings first'),
         ('edit amplifier settings defaults', 'tap Apply changes'),
-        ('power soak mismatch', 'blocks the entire transfer'),
+        ('reserved data mismatch', 'blocks the entire transfer'),
         ('cc9', '16-byte settings report'),
         ('cc9', 'stays local in APP'),
         ('cc7', 'even at 127'),
@@ -199,6 +199,10 @@ void main() {
       // Bank searches cover both the simulator and a physical transfer.
       await _search(tester, 'transfer or restore a bank');
       expect(find.textContaining('before tapping Restore'), findsOneWidget);
+      expect(
+        find.textContaining('each Power Soak change by slot'),
+        findsOneWidget,
+      );
       expect(
         find.textContaining('replaces the simulator bank immediately'),
         findsOneWidget,

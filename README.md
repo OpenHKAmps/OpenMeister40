@@ -99,9 +99,10 @@ Start with the [MIDI setup guide](docs/midi.md). Connecting can send read reques
 - **FSM-432 foot controller** (optional). OpenMeister follows incoming MIDI preset changes. We tested [simulated footswitch messages](docs/research.md#program-change-and-the-footswitch). We haven’t tested a physical FSM-432 or expression pedal.
 - **[PRESET and A–D](docs/editor.md#browse-banks-and-presets) can change the amp even with Live off.** BANK stages a selection. Tap the top red display and choose **Preview** to browse locally.
 - [Recall and Power Soak](docs/device-controls.md#recall-and-power-soak) require a verified wired amp, current status and both Store and MIDI Learn off. Recall and nonzero wattage also require a positive speaker-jack signal and a suitable connected cabinet. Check the cabinet yourself. The signal alone cannot verify a load.
-- [Global EQ](docs/device-controls.md#sound-and-settings), Global Power Soak and Live audition act immediately. AMP Store and restore each ask once. Transfers still block changes to Power Soak and reserved bits.
+- [Global EQ](docs/device-controls.md#sound-and-settings), Global Power Soak and Live audition act immediately.
+- [Store and Restore](docs/device-controls.md#store-or-restore) save the source Power Soak level. On a wired amp, review all changes to stored levels in one confirmation. Reserved bits must still match.
 
-One wired Deluxe 40 passed a [full 128-preset restore](docs/verification.md#full-bank-restore). Two final reads matched the original bank byte for byte. Recovery after an interruption remains unverified. The [official iPad app re-imported a test library on macOS](docs/verification.md#official-app-re-import-on-mac). Testing on an iPad is still pending.
+One wired Deluxe 40 passed a [full 128-preset restore](docs/verification.md#full-bank-restore) with unchanged Power Soak levels. Two final reads matched the original bank byte for byte. Recovery after an interruption remains unverified. The [official iPad app re-imported a test library on macOS](docs/verification.md#official-app-re-import-on-mac). Testing on an iPad is still pending.
 
 ## Project
 

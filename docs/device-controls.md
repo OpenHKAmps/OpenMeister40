@@ -38,11 +38,15 @@ Both actions stop Live edits. The app compares a fresh status report with the in
 
 Tap **Store** to freeze a source and turn off Live, choose AMP and pick a destination by letter, display or list. Tap Store again to cancel. Editing a control also cancels the selection. Holding Store while choosing a destination has no effect. To store to the known current slot, hold Store for three seconds while unarmed. If the slot differs from the previous backup, [Compare determines the copy direction](session.md#audition-and-comparison). **Transfer APP memory to AMP** uses the selected stored library or backup.
 
-OpenMeister saves a protected backup before review. A Power Soak or reserved-data mismatch blocks the entire transfer. Choose **Compare changes**. To correct power differences, match the AMP destination in APP and store the edit locally. For differing reserved data, use a backup with matching data or Store individual presets, which preserve the destination’s reserved bits.
+Store saves the selected tone’s Power Soak level. Restore uses the levels from the saved APP library or backup. The preset write sends no command to change current output, recall a preset or edit global settings. A later recall can use the new level when Global Power Soak is off.
 
-After two matching bank reads, review the direction, destination and changed slots. Choose **Store** for one preset or **Restore** for a bank. This is the only confirmation. Canceling leaves the backup intact. Before writing, the bank must still match. Each changed slot receives another addressed check, then a write, positive acknowledgement and matching readback. Completion requires all 128 slots to match. Read the current tone again.
+Store and ordinary APP transfers keep each destination’s reserved bits. A raw backup with different reserved bits blocks the whole transfer. Choose **Compare changes** to inspect it.
 
-One wired Deluxe 40 passed a [single-slot restore](command-replay.md#store-and-restore-replay) and a [full bank restore](verification.md#full-bank-restore). Both final bank reads in the full test matched the original. These checks did not test interrupted writes or persistence after a power cycle.
+After two matching bank reads, the editor saves a protected backup. Review the direction and destination. **Power Soak changes** lists each affected preset by number, bank and letter with its old and new levels. Choose **Store** for one preset or **Restore** for a bank. This is the only confirmation. Canceling leaves the backup intact.
+
+Before writing, the bank must still match. Each changed slot receives another addressed check, then a write, positive acknowledgement and matching readback. Completion requires all 128 slots to match. Read the current tone again.
+
+One wired Deluxe 40 passed a [single-slot restore](command-replay.md#store-and-restore-replay) and a [full bank restore](verification.md#full-bank-restore). Both tests kept stored power levels unchanged. Changing stored levels, interrupting writes and power-cycle persistence remain unverified on hardware.
 
 ## Interruption
 

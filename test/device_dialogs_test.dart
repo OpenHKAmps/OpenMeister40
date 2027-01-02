@@ -1205,7 +1205,6 @@ void main() {
     expect(peer.sent, [16, 6, 0, 0]);
     expect(studio.amp.config?.globalSoak, isFalse);
     expect(midi.allowsPower, isTrue);
-    expect(midi.allowsPowerTransfer, isFalse);
     await settings();
     await press('Global power soak');
     expect(find.byType(AlertDialog), findsNothing);
@@ -1216,7 +1215,7 @@ void main() {
   }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
   testWidgets(
-    'Wired transfer blocks mixed power after backup and allows matching Store review',
+    'Wired Store and Restore show power changes and protect reserved data',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(1024, 748));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -1224,7 +1223,8 @@ void main() {
       final model = SimulatedAmp();
       final bank = GmSysex.decode(model.exchange(GmSysex.requestBank())).bank
           .toList();
-      // APP and the AMP edit buffer both start silent. Only slot 8 differs.
+      // APP and the AMP edit buffer start silent. Two stored slots differ.
+      bank[1] = GmPreset.fromValues({...bank[1].values, 30: 62});
       bank[7] = GmPreset.fromValues({...bank[7].values, 30: 31});
       final baseline = GmSysex.reportBank(bank);
       driver.onWrite = (bytes) {
@@ -1265,10 +1265,17 @@ void main() {
       expect(midi.allowsRecall, isFalse);
       editor().onAction(EditorAction.transfer);
       await waitForReview(1);
-      expect(find.text('Power Soak mismatch'), findsOneWidget);
-      expect(find.textContaining('Check slot 8.'), findsOneWidget);
-      expect(find.text('Restore'), findsNothing);
-      await tester.tap(find.text('Compare changes'));
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.text('Restore'), findsOneWidget);
+      expect(find.text('Power Soak changes (2)'), findsOneWidget);
+      expect(find.text('#2 · 1B'), findsOneWidget);
+      expect(find.text('5 W → Speaker Off'), findsOneWidget);
+      expect(find.text('#8 · 2D'), findsOneWidget);
+      expect(find.text('1 W → Speaker Off'), findsOneWidget);
+      final review = find.text('Review individual changes');
+      await tester.ensureVisible(review);
+      await tester.pumpAndSettle();
+      await tester.tap(review);
       await tester.pumpAndSettle();
       final report = tester
           .widget<ComparisonPage>(find.byType(ComparisonPage))
@@ -1282,19 +1289,22 @@ void main() {
       );
       await tester.pageBack();
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Close'));
+      await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       editor().onAction(EditorAction.store);
       await tester.pumpAndSettle();
       editor().onSelect(7);
       await waitForReview(2);
-      expect(find.text('Power Soak mismatch'), findsOneWidget);
-      expect(find.text('Store'), findsNothing);
-      await tester.tap(find.text('Close'));
+      expectSinglePrompt('Overwrite AMP slot 8?', 'Store');
+      expect(find.text('Power Soak changes (1)'), findsOneWidget);
+      expect(find.text('#8 · 2D'), findsOneWidget);
+      expect(find.text('1 W → Speaker Off'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       editor().onSelect(6);
       await waitForReview(3);
       expectSinglePrompt('Overwrite AMP slot 7?', 'Store');
+      expect(find.textContaining('Power Soak changes ('), findsNothing);
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       // A backup from another AMP may differ only in an unknown field.
@@ -1370,6 +1380,87 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(PresetMenu), findsNothing);
   }
+
+  testWidgets(
+    'Copy APP to AMP 1B stores new power without changing live output',
+    (tester) async {
+      final peer = _SettingsPeer(tester, [16, 0, 0, 1]);
+      final model = SimulatedAmp();
+      final bank = GmSysex.decode(model.exchange(GmSysex.requestBank())).bank
+          .toList();
+      // The destination has 5 W and an unknown byte the APP copy must preserve.
+      final slotB = GmPreset.fromValues({...bank[1].values, 30: 62});
+      bank[1] = GmPreset.fromBytes(slotB.bytes.toList()..[26] = 5);
+      final original = GmSysex.reportBank(bank);
+      peer.onWrite = (bytes) {
+        void reply(List<int> data) => peer.sources.add((id: 'A', bytes: data));
+        if (GmIdentity.isRequest(bytes)) return reply(_WiredFixture.identity);
+        final frame = GmSysex.decode(bytes);
+        switch (frame.command) {
+          case 0 when !frame.isEditBuffer:
+            reply(GmSysex.reportPreset(frame.slot, bank[frame.slot]));
+          case 1:
+            reply(GmSysex.reportBank(bank));
+          case 0x10:
+            peer.replySettings();
+          case 0x40:
+            bank[frame.slot] = frame.preset;
+            reply(GmSysex.reportAck(true));
+          default:
+            reply(model.exchange(bytes));
+        }
+      };
+      await peer.mountEditor(size: const Size(1024, 748));
+      final studio = peer.studio;
+      const memory = ValueKey('memory');
+      await tester.tap(find.byKey(memory));
+      await tester.pumpAndSettle();
+      expect(studio.hardware, isFalse);
+      studio.edit(30, 93); // 20 W
+      await tester.pumpAndSettle();
+      final target = GmPreset.fromValues(studio.app.storeValues, base: bank[1]);
+      await peer.press('STORE');
+      await tester.tap(find.byKey(memory));
+      await tester.pumpAndSettle();
+      expect(studio.hardware && studio.storing, isTrue);
+
+      // Catalog and transfer journal I/O run outside the widget clock.
+      Future<void> waitFor(Finder text) async {
+        await tester.pump();
+        for (var i = 0; i < 200 && text.evaluate().isEmpty; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        expect(text, findsOneWidget);
+        await tester.pumpAndSettle();
+      }
+
+      await tester.tap(find.bySemanticsLabel('Preset B'));
+      await waitFor(find.text('Overwrite AMP slot 2?'));
+      expectSinglePrompt('Overwrite AMP slot 2?', 'Store');
+      expect(find.text('#2 · 1B'), findsOneWidget);
+      expect(find.text('5 W → 20 W'), findsOneWidget);
+      expect(changes(peer), isEmpty);
+      peer.writes.clear();
+      await tester.tap(find.text('Store'));
+      await waitFor(find.textContaining('All 128 slots match.'));
+      expect(peer.writes.map((m) => m.bytes), [
+        GmSysex.requestBank(),
+        GmSysex.requestPreset(1),
+        GmSysex.writePreset(1, target),
+        GmSysex.requestPreset(1),
+        GmSysex.requestBank(),
+      ]);
+      expect(bank[1].values[30], 93);
+      expect(bank[1].bytes[26], 5);
+      expect(studio.amp.bankDump, GmSysex.reportBank(bank));
+      expect(studio.catalog.items.singleWhere((m) => m.backup).dump, original);
+      expect(studio.storing, isFalse);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   testWidgets('AMP faceplate recalls directly from the hint and staged banks', (
     tester,
@@ -1813,7 +1904,7 @@ void main() {
         expect(find.byType(AlertDialog), findsNothing);
       }
 
-      expect(midi.allowsPowerTransfer, isFalse);
+      expect(midi.allowsRecall, isTrue);
       final knob = find.byKey(const ValueKey('cc-30'));
       await tester.drag(knob, const Offset(0, -60));
       await tester.pumpAndSettle();
